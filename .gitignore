@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Data files (raw/local landing area is not versioned)
+*.csv
+*.zip
+*.parquet
+data/*
+!data/.gitkeep
+
+# Environment variables / secrets
+.env
+.env.*
+!.env.example
+
+# Terraform
+infra/terraform/**/.terraform/
+infra/terraform/**/*.tfstate
+infra/terraform/**/*.tfstate.*
+infra/terraform/**/.terraform.lock.hcl
+infra/terraform/**/*.tfvars
+
+# GCP credentials
+*credentials*.json
+*service-account*.json
+*key*.json
+gcp-key*.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

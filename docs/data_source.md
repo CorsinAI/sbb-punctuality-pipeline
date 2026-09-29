@@ -1,0 +1,85 @@
+# Data Source: "Ist-Daten" (opentransportdata.swiss)
+
+## Provenance
+
+"Ist-Daten" (actual data) is the realised (as opposed to scheduled)
+arrival/departure data for public transport in Switzerland, published by
+[opentransportdata.swiss](https://opentransportdata.swiss), the Swiss open
+mobility data platform operated on behalf of the Swiss federal government.
+It covers train, bus, tram, and boat services nationwide.
+
+## Access method
+
+- **Daily files**: one CSV per operating day, published for the *previous*
+  day, downloadable without an account from opentransportdata.swiss.
+- **Historical backfill**: monthly ZIP archives back to 2016, available at
+  [archive.opentransportdata.swiss](https://archive.opentransportdata.swiss).
+- No authentication or API key is required for either method.
+
+## Format
+
+- Delimited text (CSV) per operating day.
+- One row = one journey at one stop on one operating day.
+- Monthly archives bundle the daily CSVs into a single ZIP.
+
+## Update frequency
+
+- Daily: the file for operating day *D* becomes available on day *D+1*.
+- This drives our SLA target: yesterday's data should be queryable by 08:00
+  (see [docs/architecture.md](architecture.md)).
+
+## History
+
+Full daily coverage is available via monthly archives back to **2016**,
+which we use for historical backfill once the daily incremental pipeline is
+working.
+
+## Schema (raw fields we use)
+
+| Column               | Meaning                                                        | Planned type   |
+|----------------------|-----------------------------------------------------------------|----------------|
+| `BETRIEBSTAG`        | Operating day of the journey                                    | DATE           |
+| `FAHRT_BEZEICHNER`   | Unique journey identifier                                        | STRING         |
+| `BETREIBER_ABK`      | Operator abbreviation (e.g. SBB, VBL)                            | STRING         |
+| `PRODUKT_ID`         | Transport mode (train, bus, tram, boat)                          | STRING         |
+| `LINIEN_TEXT`        | Line label as shown to passengers                                | STRING         |
+| `BPUIC`               | Stop identifier (Swiss stop UIC number)                          | STRING/INTEGER |
+| `SLOID`              | Stop-location identifier (platform-level)                        | STRING         |
+| `HALTESTELLEN_NAME`  | Stop name                                                        | STRING         |
+| `ANKUNFTSZEIT`       | Scheduled arrival time                                           | TIMESTAMP      |
+| `AN_PROGNOSE`        | Predicted/actual arrival time                                    | TIMESTAMP      |
+| `AN_PROGNOSE_STATUS` | Status/quality of the arrival prediction                         | STRING         |
+| `ABFAHRTSZEIT`       | Scheduled departure time                                         | TIMESTAMP      |
+| `AB_PROGNOSE`        | Predicted/actual departure time                                  | TIMESTAMP      |
+| `AB_PROGNOSE_STATUS` | Status/quality of the departure prediction                       | STRING         |
+| `FAELLT_AUS_TF`      | Whether the journey was cancelled (boolean flag)                 | BOOLEAN        |
+| `ZUSATZFAHRT_TF`     | Whether this was an additional (unscheduled) journey             | BOOLEAN        |
+| `DURCHFAHRT_TF`      | Whether the vehicle passed through without stopping              | BOOLEAN        |
+
+Derived metric: `arrival_delay = AN_PROGNOSE - ANKUNFTSZEIT` (seconds).
+"On time" is defined as `arrival_delay < 3 minutes`, following the SBB
+definition.
+
+## Volume
+
+TODO — measure actual daily file size and row count from a sample day.
+Known to be large: millions of rows per day across all of Switzerland, most
+of which are outside our stops of interest. Placeholder until measured:
+
+- Daily file size: TODO (measure)
+- Daily row count: TODO (measure)
+- Row count after filtering to our stop list: TODO (measure)
+
+## Data-quality risks and mitigations
+
+| Risk | Mitigation |
+|------|------------|
+| Huge volume, mostly irrelevant stops/lines for our use case | Keep the raw daily file untouched in the data lake as the source of truth; filter to a defined stop list by `BPUIC` before loading into the warehouse; process and partition one operating day at a time. |
+| Late or missing daily file (source publishes after our expected time, or not at all) | Retry download with backoff; skip dates already successfully loaded; alert on repeated failure; backfill missed dates later from the daily source or monthly archive. |
+| Prediction status fields (`AN_PROGNOSE_STATUS`, `AB_PROGNOSE_STATUS`) may indicate unreliable or missing predictions | TODO — define handling per status value once value distributions are inspected. |
+
+## Licence
+
+Use of this data is governed by the opentransportdata.swiss terms of use:
+<https://opentransportdata.swiss/en/terms-of-use/>. TODO — confirm attribution
+requirements before any public-facing use of derived data.
