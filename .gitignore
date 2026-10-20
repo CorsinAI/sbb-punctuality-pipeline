@@ -9,9 +9,6 @@ venv/
 .ipynb_checkpoints/
 
 # Data files (raw/local landing area is not versioned)
-*.csv
-*.zip
-*.parquet
 data/*
 !data/.gitkeep
 
@@ -38,3 +35,6 @@ gcp-key*.json
 Thumbs.db
 .vscode/
 .idea/
+
+# Airflow
+airflow-logs/
