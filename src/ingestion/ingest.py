@@ -109,7 +109,7 @@ def discover_resource_url(date_str: str, api_url: str, api_token: str) -> dict:
     resp = requests.get(
         f"{api_url}/package_show",
         params={"id": "ist-daten-v2"},
-        headers={"Authorization": api_token},
+        headers={"Authorization": f"Bearer {api_token}"},
         timeout=30,
     )
     resp.raise_for_status()
@@ -393,7 +393,7 @@ def main():
     stop_ids = load_stop_ids(args.seeds)
 
     # Discover the download URL
-    api_url = os.environ.get("CKAN_API_URL", "https://data.opentransportdata.swiss/api/3/action")
+    api_url = os.environ.get("CKAN_API_URL", "https://api.opentransportdata.swiss/ckan-api")
     api_token = os.environ.get("CKAN_API_TOKEN", "")
     resource = discover_resource_url(date_str, api_url, api_token)
     log.info("Found resource: %s (size=%s, hash=%s)", resource["name"], resource["size"], resource["hash"])
