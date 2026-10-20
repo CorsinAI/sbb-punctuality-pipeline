@@ -1,0 +1,26 @@
+stop_id,stop_name,corridor
+8500218,Olten,olten-luzern
+8502003,Reiden,olten-luzern
+8502004,Dagmersellen,olten-luzern
+8502005,Nebikon,olten-luzern
+8502006,Wauwil,olten-luzern
+8502007,Sursee,olten-luzern
+8502008,Nottwil,olten-luzern
+8502009,Sempach-Neuenkirch,olten-luzern
+8502011,Oberkirch LU,olten-luzern
+8502021,Emmenbruecke,olten-luzern
+8505000,Luzern,hub
+8502200,Ebikon,luzern-rotkreuz
+8516350,Buchrain,luzern-rotkreuz
+8502201,Gisikon-Root,luzern-rotkreuz
+8502202,Rotkreuz,luzern-rotkreuz
+8502203,Cham,rotkreuz-zug
+8502306,Huenenberg Chaemleten,rotkreuz-zug
+8502204,Zug,rotkreuz-zug
+8502206,Baar,rotkreuz-zug
+8508321,Luzern Allmend/Messe,luzern-arth-goldau
+8517336,Luzern Verkehrshaus,luzern-arth-goldau
+8505001,Meggen,luzern-arth-goldau
+8505002,Kuessnacht am Rigi,luzern-arth-goldau
+8505004,Arth-Goldau,luzern-arth-goldau
+8502205,Walchwil,zug-arth-goldau
