@@ -1,0 +1,15 @@
+apiVersion: 1
+
+datasources:
+  - name: SBB PostgreSQL
+    type: postgres
+    url: postgres:5432
+    database: sbb_punctionality
+    user: sbb
+    secureJsonData:
+      password: changeme
+    jsonData:
+      sslmode: disable
+      postgresVersion: 1600
+    isDefault: true
+    editable: true
