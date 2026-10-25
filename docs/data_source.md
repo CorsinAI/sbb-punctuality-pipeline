@@ -14,7 +14,7 @@ It covers train, bus, tram, and boat services nationwide.
   day, downloadable without an account from opentransportdata.swiss.
 - **Historical backfill**: monthly ZIP archives back to 2016, available at
   [archive.opentransportdata.swiss](https://archive.opentransportdata.swiss).
-- No authentication or API key is required for either method.
+- The CKAN API requires an API token (set `CKAN_API_TOKEN` in `.env`). The archive download is not used yet.
 
 ## Format
 
@@ -62,13 +62,12 @@ definition.
 
 ## Volume
 
-TODO — measure actual daily file size and row count from a sample day.
-Known to be large: millions of rows per day across all of Switzerland, most
-of which are outside our stops of interest. Placeholder until measured:
+- Daily file size: ~620–670 MB on weekdays, ~545 MB on Saturdays
+- Daily row count: ~2.5 million rows (12.5 million across the 5 files)
+- Row count after filtering to our 25 stops: ~5,000 rows per day (~0.2 % of the file)
 
-- Daily file size: TODO (measure)
-- Daily row count: TODO (measure)
-- Row count after filtering to our stop list: TODO (measure)
+Filtering during ingestion therefore keeps only a small fraction of each
+file, so PostgreSQL stores far less data than the raw CSV contains.
 
 ## Data-quality risks and mitigations
 

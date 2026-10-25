@@ -42,6 +42,8 @@ they fit into the pipeline):
 stop/line/hour/day: number of trips, % on time, average delay, p90 delay,
 and number of cancellations.
 
+Midterm: dimensions are denormalised into the fact table, and p90 delay is planned for the final milestone (see architecture.md).
+
 ## Example query (in plain words)
 
 "For the stop Lucerne, on weekday mornings between 07:00 and 09:00, over the
