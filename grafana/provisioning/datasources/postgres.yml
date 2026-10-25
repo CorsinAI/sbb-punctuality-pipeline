@@ -4,10 +4,11 @@ datasources:
   - name: SBB PostgreSQL
     type: postgres
     url: postgres:5432
-    database: sbb_punctionality
-    user: sbb
+    # Values come from .env via the grafana service environment in docker-compose.yml
+    database: ${POSTGRES_DB}
+    user: ${POSTGRES_USER}
     secureJsonData:
-      password: U38fEpost27*
+      password: ${POSTGRES_PASSWORD}
     jsonData:
       sslmode: disable
       postgresVersion: 1600
