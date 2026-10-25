@@ -7,7 +7,7 @@ datasources:
     database: sbb_punctionality
     user: sbb
     secureJsonData:
-      password: changeme
+      password: U38fEpost27*
     jsonData:
       sslmode: disable
       postgresVersion: 1600

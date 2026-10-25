@@ -95,6 +95,7 @@ CREATE TABLE public.mart_punctuality (
     hour_of_day         SMALLINT NOT NULL,      -- 0..23
     total_trips         INTEGER NOT NULL,
     on_time_trips       INTEGER NOT NULL,
+    trips_with_delay    INTEGER NOT NULL DEFAULT 0, -- non-cancelled trips with delay data (on_time_pct denominator)
     on_time_pct         NUMERIC(5,2),
     avg_delay_seconds   NUMERIC(10,2),
     cancelled_trips     INTEGER NOT NULL DEFAULT 0,

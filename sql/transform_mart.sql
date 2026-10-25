@@ -21,6 +21,7 @@ INSERT INTO public.mart_punctuality (
     hour_of_day,
     total_trips,
     on_time_trips,
+    trips_with_delay,
     on_time_pct,
     avg_delay_seconds,
     cancelled_trips
@@ -37,6 +38,11 @@ SELECT
     -- On-time: only count non-cancelled trips that have delay info
     COUNT(*) FILTER (WHERE f.is_on_time = TRUE AND f.faellt_aus_tf = FALSE)
                                                             AS on_time_trips,
+    -- Denominator for on_time_pct. Stored so dashboards can re-aggregate
+    -- percentages across days/stops/lines correctly (origin stops have no
+    -- arrival, so total_trips - cancelled_trips would overstate it).
+    COUNT(*) FILTER (WHERE f.is_on_time IS NOT NULL AND f.faellt_aus_tf = FALSE)
+                                                            AS trips_with_delay,
     -- On-time percentage: among non-cancelled trips with delay data
     CASE
         WHEN COUNT(*) FILTER (WHERE f.is_on_time IS NOT NULL AND f.faellt_aus_tf = FALSE) > 0

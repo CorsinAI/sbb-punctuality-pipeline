@@ -2,6 +2,9 @@ x-airflow-common: &airflow-common
   build:
     context: .
     dockerfile: Dockerfile
+  # Run as the host user so bind-mounted folders (e.g. ./data) are writable.
+  # GID 0 is required by the official Airflow image for arbitrary UIDs.
+  user: "${AIRFLOW_UID:-50000}:0"
   env_file: .env
   environment:
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: ${AIRFLOW__DATABASE__SQL_ALCHEMY_CONN}
@@ -9,7 +12,8 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__LOAD_EXAMPLES: ${AIRFLOW__CORE__LOAD_EXAMPLES:-False}
     AIRFLOW__WEBSERVER__EXPOSE_CONFIG: ${AIRFLOW__WEBSERVER__EXPOSE_CONFIG:-True}
     POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
-    POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+    # Port inside the Docker network — always 5432, independent of the host port.
+    POSTGRES_PORT: 5432
     POSTGRES_DB: ${POSTGRES_DB:-sbb_punctionality}
     POSTGRES_USER: ${POSTGRES_USER:-sbb}
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
@@ -36,7 +40,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
       POSTGRES_DB: ${POSTGRES_DB:-sbb_punctionality}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # host:container — change only the host side if the port is taken locally
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./sql/init_db.sql:/docker-entrypoint-initdb.d/01_init_db.sql
@@ -53,9 +58,12 @@ services:
     entrypoint: /bin/bash
     command:
       - -c
+      # Commands go through /entrypoint so the image registers the arbitrary
+      # AIRFLOW_UID as a user; set -e makes a failed migration fail the container.
       - |
-        airflow db migrate
-        airflow users create \
+        set -e
+        /entrypoint airflow db migrate
+        /entrypoint airflow users create \
           --username admin \
           --firstname Admin \
           --lastname User \
@@ -69,7 +77,7 @@ services:
     <<: *airflow-common
     command: airflow webserver --port 8080
     ports:
-      - "8080:8080"
+      - "${AIRFLOW_HOST_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"]
       interval: 30s
@@ -91,7 +99,7 @@ services:
   grafana:
     image: grafana/grafana:11.3.0
     ports:
-      - "3000:3000"
+      - "${GRAFANA_HOST_PORT:-3000}:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
