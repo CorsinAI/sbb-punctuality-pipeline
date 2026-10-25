@@ -12,8 +12,11 @@ Operating-day mapping: the run at 06:00 on day D processes day D-1
 (= data_interval_start). This matches the source: the file for day D
 is published at ~05:10 on day D+1.
 
-catchup=False: backfills are triggered manually via:
-    airflow dags backfill -s 2026-10-18 -e 2026-10-19 ingest_daily
+catchup=False: backfills are triggered manually. Pass schedule-aligned
+timestamps; each backfill run processes the day of its logical date, so this
+loads operating days 2026-10-18 and 2026-10-19 (end date inclusive):
+    airflow dags backfill -s 2026-10-18T06:00:00+02:00 \
+        -e 2026-10-19T06:00:00+02:00 ingest_daily
 
 Design decision: Airflow over Dagster/Prefect because it is the industry
 standard the team is familiar with. LocalExecutor keeps Docker footprint

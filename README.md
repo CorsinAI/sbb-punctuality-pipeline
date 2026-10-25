@@ -1,6 +1,6 @@
 # On Time? — Swiss Public Transport Punctuality Pipeline
 
-**Team [XX]** — [Name 1], [Name 2]
+**Team [On Time]** — [Corsin Hidber], [Sven Rudbog]
 Module: DENG HS26, HSLU
 
 ## Overview
@@ -82,7 +82,7 @@ published at ~05:10 on day D. This means:
 ```bash
 # 1. Clone the repo
 git clone <repo-url>
-cd sbb-punctionality
+cd sbb-punctuality-pipeline
 
 # 2. Create .env from the example and fill in your CKAN token
 cp .env.example .env
@@ -92,22 +92,30 @@ cp .env.example .env
 docker compose up -d --build
 
 # 4. Wait for Airflow to initialise (~30-60s), then open the UI
-#    http://localhost:8080  (admin / admin)
+#    Airflow: http://localhost:8080  (admin / admin)
+#    Grafana: http://localhost:3000  (admin / admin, Postgres datasource preconfigured)
 ```
+
+If a host port is already in use, override it in `.env` with
+`POSTGRES_HOST_PORT`, `AIRFLOW_HOST_PORT` or `GRAFANA_HOST_PORT`.
 
 ## Execution
 
 ### Run for a specific operating day
 
-To process a specific date (e.g. 2026-10-19), use `airflow dags test` with
-a logical date one day *after* the target (because `data_interval_start` =
-logical_date minus one schedule interval):
+To process a specific operating day (e.g. 2026-10-23), use `airflow dags test`
+with the scheduled run time of the *following* day (06:00 Europe/Zurich). A
+manual run processes the interval that ends at that time, i.e. the previous day:
 
 ```bash
-# Process operating day 2026-10-19
+# Process operating day 2026-10-23
 docker compose exec airflow-scheduler \
-  airflow dags test ingest_daily 2026-10-20
+  airflow dags test ingest_daily 2026-10-24T06:00:00+02:00
 ```
+
+Always pass the full time `T06:00:00+02:00` (`+01:00` in winter time). A bare
+date such as `2026-10-24` is not aligned with the schedule, and Airflow then
+falls back one more interval (it would process 2026-10-22).
 
 ### Backfill a date range
 
@@ -116,14 +124,15 @@ To process operating days 2026-10-18 and 2026-10-19:
 ```bash
 docker compose exec airflow-scheduler \
   airflow dags backfill \
-    --start-date 2026-10-19 \
-    --end-date 2026-10-21 \
+    --start-date 2026-10-18T06:00:00+02:00 \
+    --end-date 2026-10-19T06:00:00+02:00 \
     ingest_daily
 ```
 
-The backfill creates one DAG run per day in `[start_date, end_date)`. Each
-run's `data_interval_start` (= the operating day processed) is one day
-before the logical date.
+Unlike `dags test`, the backfill creates regular scheduled runs: one per day
+in `[start_date, end_date]` (both inclusive), and each run processes the day of
+its own logical date (`data_interval_start`). Add `--dry-run` to list the runs
+without executing them.
 
 ## Verification
 
@@ -221,7 +230,7 @@ LIMIT 20;
   the fact table. Separate dim_stop / dim_line tables are deferred to the
   final milestone.
 - **Single-node only**: Airflow runs with LocalExecutor (no distributed
-  workers). Sufficient for our volume after filtering (~10-50k rows/day).
+  workers). Sufficient for our volume after filtering (~5k rows/day).
 
 ## Team and roles
 
