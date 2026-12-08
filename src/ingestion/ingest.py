@@ -20,6 +20,13 @@ Design decisions:
 - COPY-based load: uses psycopg2 copy_expert for bulk insert (~10x faster
   than row-by-row INSERT).
 - Idempotency: delete + insert for the operating day in a single transaction.
+- Bad-line quarantine: pandas' C parser silently drops lines with too many
+  fields (on_bad_lines="warn" does not report all of them) and NaN-pads lines
+  with too few. A csv-module pre-scan finds every line whose field count differs
+  from the header, writes it to data/quarantine/<date>_bad_lines.csv and passes
+  the line numbers to pandas as skiprows. pandas then runs with
+  on_bad_lines="error", so any line the scan missed fails loudly instead of
+  disappearing. Counts go to staging.ingest_run_log for the DQ checks.
 """
 
 import argparse
@@ -55,6 +62,9 @@ EXPECTED_COLUMNS = [
 OPTIONAL_COLUMNS = ["SLOID"]
 
 CHUNK_SIZE = 50_000
+
+# DDL for staging.ingest_run_log (and the DQ result table); idempotent.
+DQ_SCHEMA_SQL = Path(__file__).resolve().parents[2] / "sql" / "dq_schema.sql"
 
 
 def load_stop_ids(seeds_path: str) -> set[int]:
@@ -220,15 +230,62 @@ def validate_header(file_path: Path) -> list[str]:
     return header
 
 
+def scan_bad_lines(file_path: Path, quarantine_path: Path) -> tuple[set[int], int]:
+    """
+    Find data lines whose field count differs from the header's.
+
+    Writes them to quarantine_path (line number, field count, content) so they
+    can be inspected later; removes a stale quarantine file when there are none,
+    so reruns stay idempotent.
+
+    Returns (0-indexed physical line numbers to skip, number of data lines).
+    The 0-indexed numbering matches pandas' skiprows (header = line 0).
+    Blank lines are ignored, as pandas ignores them.
+    """
+    bad: list[tuple[int, int, str]] = []
+    data_lines = 0
+    with open(file_path, "r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f, delimiter=";")
+        n_fields = len(next(reader))
+        for row in reader:
+            if not row:
+                continue
+            data_lines += 1
+            if len(row) != n_fields:
+                bad.append((reader.line_num - 1, len(row), ";".join(row)))
+
+    if bad:
+        quarantine_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(quarantine_path, "w", encoding="utf-8", newline="") as q:
+            writer = csv.writer(q, delimiter=";")
+            writer.writerow(["line_index", "field_count", "raw_line"])
+            writer.writerows(bad)
+        log.warning(
+            "Quarantined %d bad lines (expected %d fields) → %s",
+            len(bad), n_fields, quarantine_path,
+        )
+    else:
+        quarantine_path.unlink(missing_ok=True)
+        log.info("No bad lines found (%d data lines scanned)", data_lines)
+
+    return {line for line, _, _ in bad}, data_lines
+
+
 def process_and_load(
     file_path: Path,
     date_str: str,
     stop_ids: set[int],
     db_conn_str: str,
+    skip_lines: set[int] | None = None,
+    run_log: dict | None = None,
 ) -> dict:
     """
     Stream-read the CSV in chunks, normalise BPUIC, filter to our stop list,
     and COPY into staging.raw_stop_event.
+
+    skip_lines: 0-indexed physical lines to skip (from scan_bad_lines).
+    run_log: if given (keys file_name, file_rows, bad_lines, quarantine_path),
+    a row is upserted into staging.ingest_run_log in the same transaction.
 
     Returns stats dict with counts.
     """
@@ -271,7 +328,8 @@ def process_and_load(
                     encoding="utf-8-sig",
                     dtype=str,
                     chunksize=CHUNK_SIZE,
-                    on_bad_lines="warn",
+                    skiprows=skip_lines or None,
+                    on_bad_lines="error",
                 )
 
                 for chunk_idx, chunk in enumerate(reader):
@@ -360,6 +418,34 @@ def process_and_load(
                             chunk_idx + 1, stats["total_rows"], stats["loaded_rows"],
                         )
 
+                if run_log is not None:
+                    cur.execute(DQ_SCHEMA_SQL.read_text())
+                    cur.execute(
+                        """
+                        INSERT INTO staging.ingest_run_log (
+                            betriebstag, file_name, file_rows, bad_lines,
+                            quarantine_path, malformed_rows, loaded_rows, loaded_at
+                        )
+                        VALUES (TO_DATE(%(day)s, 'DD.MM.YYYY'), %(file_name)s, %(file_rows)s,
+                                %(bad_lines)s, %(quarantine_path)s, %(malformed_rows)s,
+                                %(loaded_rows)s, NOW())
+                        ON CONFLICT (betriebstag) DO UPDATE SET
+                            file_name       = EXCLUDED.file_name,
+                            file_rows       = EXCLUDED.file_rows,
+                            bad_lines       = EXCLUDED.bad_lines,
+                            quarantine_path = EXCLUDED.quarantine_path,
+                            malformed_rows  = EXCLUDED.malformed_rows,
+                            loaded_rows     = EXCLUDED.loaded_rows,
+                            loaded_at       = EXCLUDED.loaded_at
+                        """,
+                        {
+                            **run_log,
+                            "day": date_str,
+                            "malformed_rows": stats["malformed_rows"],
+                            "loaded_rows": stats["loaded_rows"],
+                        },
+                    )
+
         conn.commit()
     finally:
         conn.close()
@@ -385,6 +471,8 @@ def main():
                         help="Path to the seed CSV with stop IDs")
     parser.add_argument("--data-dir", default="/opt/airflow/data/raw",
                         help="Directory for raw file landing zone")
+    parser.add_argument("--quarantine-dir", default="/opt/airflow/data/quarantine",
+                        help="Directory for lines with a wrong field count")
     args = parser.parse_args()
 
     date_str = args.date  # e.g. "2026-10-19"
@@ -407,16 +495,29 @@ def main():
     # Validate header
     validate_header(raw_path)
 
+    # Quarantine lines with a wrong field count (pandas would drop/pad them silently)
+    quarantine_path = Path(args.quarantine_dir) / f"{date_str}_bad_lines.csv"
+    skip_lines, file_rows = scan_bad_lines(raw_path, quarantine_path)
+
     # Format the date as it appears in the CSV (DD.MM.YYYY)
     parts = date_str.split("-")
     csv_date_str = f"{parts[2]}.{parts[1]}.{parts[0]}"
 
     # Process and load
     db_conn_str = build_conn_str()
-    stats = process_and_load(raw_path, csv_date_str, stop_ids, db_conn_str)
+    run_log = {
+        "file_name": raw_path.name,
+        "file_rows": file_rows,
+        "bad_lines": len(skip_lines),
+        "quarantine_path": str(quarantine_path) if skip_lines else None,
+    }
+    stats = process_and_load(raw_path, csv_date_str, stop_ids, db_conn_str,
+                             skip_lines=skip_lines, run_log=run_log)
 
     log.info("=== Ingestion complete for %s ===", date_str)
-    log.info("Total rows in file:    %d", stats["total_rows"])
+    log.info("Data lines in file:    %d", file_rows)
+    log.info("Bad lines quarantined: %d", len(skip_lines))
+    log.info("Rows parsed:           %d", stats["total_rows"])
     log.info("Malformed rows:        %d", stats["malformed_rows"])
     log.info("Matched (7-digit):     %d", stats["matched_7digit"])
     log.info("Matched (9-digit):     %d", stats["matched_9digit"])

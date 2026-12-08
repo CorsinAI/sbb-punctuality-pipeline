@@ -75,6 +75,8 @@ file, so PostgreSQL stores far less data than the raw CSV contains.
 |------|------------|
 | Huge volume, mostly irrelevant stops/lines for our use case | Keep the raw daily file untouched in the data lake as the source of truth; filter to a defined stop list by `BPUIC` before loading into the warehouse; process and partition one operating day at a time. |
 | Late or missing daily file (source publishes after our expected time, or not at all) | Retry download with backoff; skip dates already successfully loaded; alert on repeated failure; backfill missed dates later from the daily source or monthly archive. |
+| Malformed lines (wrong field count, seen in the 2026-10-12 file) | Pre-scan quarantines them to `data/quarantine/<date>_bad_lines.csv` and skips them; the share is checked by `bad_line_pct` (warn > 0 %, fail > 0.1 %). See `architecture.md`, *Data quality*. |
+| Incomplete or wrong data after loading (missing stops, duplicates, implausible delays, volume drops) | Row-level and reconciliation checks in `dq_fact` / `dq_mart`; results in `public.dq_check_result`. |
 | Prediction status fields (`AN_PROGNOSE_STATUS`, `AB_PROGNOSE_STATUS`) may indicate unreliable or missing predictions | TODO — define handling per status value once value distributions are inspected. |
 
 ## Licence

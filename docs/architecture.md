@@ -12,6 +12,7 @@
 | Made the flow **staging → fact → mart** explicit (3-step DAG) | Clearer lineage, easier debugging: each step is idempotent and can be rerun independently. |
 | Added **`trips_with_delay`** to `mart_punctuality` as the `on_time_pct` denominator | The first version divided by all non-cancelled trips. See *Lessons learned*. |
 | Added **Grafana** as a serving layer (provisioned Postgres datasource) | Lets the commuter use case be explored visually; credentials come from `.env`, not from tracked files. |
+| Added **data-quality checks** (`dq_fact`, `dq_mart`) and a **bad-line quarantine** (final milestone) | Malformed source lines were dropped silently, and nothing checked the loaded data. See *Data quality*. |
 
 ## Flow
 
@@ -25,12 +26,14 @@ flowchart LR
         B[CKAN API: discover URL]
         C[Download + verify MD5/size]
         D[Validate header columns]
+        Q[Scan field counts,<br/>quarantine bad lines]
         E[Chunk-read, normalise BPUIC,<br/>filter by stop list]
-        F[COPY into staging]
+        F[COPY into staging<br/>+ ingest_run_log]
     end
 
     subgraph Storage
         G[(data/raw/<br/>landing folder)]
+        R[(data/quarantine/)]
         H[(PostgreSQL<br/>staging.raw_stop_event)]
         I[(PostgreSQL<br/>fact_stop_event)]
         J[(PostgreSQL<br/>mart_punctuality)]
@@ -39,6 +42,9 @@ flowchart LR
     subgraph Transformation
         K[Parse timestamps,<br/>compute delays]
         L[Aggregate by<br/>stop × line × hour × day]
+        DQF{{dq_fact:<br/>gate before mart}}
+        DQM{{dq_mart}}
+        S[(dq_check_result)]
     end
 
     subgraph Serving
@@ -47,18 +53,25 @@ flowchart LR
     end
 
     A --> B --> C --> G
-    C --> D --> E --> F --> H
+    C --> D --> Q --> E --> F --> H
+    Q --> R
     H --> K --> I
-    I --> L --> J
+    I --> DQF --> L --> J
+    J --> DQM
+    DQF --> S
+    DQM --> S
     J --> M
     J --> N
+    S --> N
 
     O[Airflow<br/>daily 06:00 Europe/Zurich<br/>previous day] -.-> B
     O -.-> K
+    O -.-> DQF
     O -.-> L
+    O -.-> DQM
 
     classDef local fill:#e8f4ea,stroke:#4a7c59
-    class G,H,I,J local
+    class G,H,I,J,R,S local
 ```
 
 ## Table grains
@@ -68,6 +81,8 @@ flowchart LR
 | `staging.raw_stop_event` | `(betriebstag, fahrt_bezeichner, stop_id)` | Raw filtered landing zone, text types |
 | `public.fact_stop_event` | `(betriebstag, fahrt_bezeichner, stop_id)` | Cleaned, typed, with computed delays |
 | `public.mart_punctuality` | `(betriebstag, stop_id, linien_text, hour_of_day)` | Pre-aggregated for analyst queries |
+| `staging.ingest_run_log` | `(betriebstag)` | File lines, quarantined bad lines, loaded rows of the latest ingestion |
+| `public.dq_check_result` | `(betriebstag, check_name)` | Value and pass/warn/fail/skip status of every DQ check |
 
 ## Design decisions
 
@@ -97,6 +112,55 @@ members can explain it. LocalExecutor avoids the need for Celery/Redis.
 ~05:10. Running at 06:00 gives a 50-minute buffer. If the file is not yet
 available, Airflow retries 3 times with a 10-minute delay.
 
+## Data quality
+
+**Bad-line quarantine (ingestion).** pandas' C parser silently drops lines
+with too many fields and pads lines with too few with NULLs; its warning
+output does not even list every dropped line. A pre-scan with Python's `csv`
+module now finds every line whose field count differs from the header, writes
+it to `data/quarantine/<date>_bad_lines.csv` and tells pandas to skip exactly
+those lines. pandas then runs with `on_bad_lines="error"`, so a line the scan
+missed fails the run instead of disappearing. The counts (file lines, bad
+lines, loaded rows) go to `staging.ingest_run_log`.
+
+**Checks (`src/dq/run_checks.py`).** Each check is one SQL query that returns a
+number, compared with warn/fail thresholds. Two DAG tasks run them:
+
+| Task | Runs after | Checks |
+|---|---|---|
+| `dq_fact` | `transform_fact` | ingest log present; bad-line share (warn > 0 %, fail > 0.1 %); staging volume (fail < 1000 rows); seed stops missing (warn > 0, fail > 5); fact volume vs. median of previous 7 days (warn < 60 % or > 150 %, fail < 30 %); fact rows = non-pass-through staging rows; duplicate grain `(betriebstag, fahrt_bezeichner, stop_id)`; unparseable timestamps; rows without any schedule time; schedule outside the operating day; delays outside −15 min…+6 h; `is_on_time` consistent with the delay; cancellation share (warn only) |
+| `dq_mart` | `transform_mart` | mart `SUM(total_trips)` = fact rows with a schedule time; mart not empty; percentages and counts in range; freshness (warn if newest day > 2 days old) |
+
+- **fail** → task exits non-zero, the run is marked failed. Because `dq_fact`
+  sits *between* fact and mart, a failed check stops bad data from reaching
+  the mart and the dashboard.
+- **warn** → logged and stored; the run continues.
+- **skip** → the check returned NULL, e.g. no 7-day history during the first
+  days of a backfill.
+
+Results are written to `public.dq_check_result` for every run (also failed
+ones), so they can be shown in Grafana. DQ tasks have `retries=0`: a failed
+check is deterministic, retrying would only delay the alert.
+
+**Thresholds are relative where possible.** One odd row in ~5k per day should
+not stop the pipeline, a systematic problem (e.g. > 1 % of rows) should.
+Freshness only warns, because during a backfill of old days the newest loaded
+day is legitimately in the past.
+
+**Why plain SQL and no framework (Great Expectations, Soda)?** 17 checks on
+one database do not justify another dependency, the checks are easy to read
+in the oral defence, and the SQL ports to BigQuery with few changes.
+
+**Verified** on a throwaway Postgres 16 with the real DDL and transforms and
+synthetic data: clean data passes all checks; injected faults (0.2 % bad lines,
+6 % duplicated rows, a day at 32 % of normal volume, an unparseable timestamp)
+produce the expected fail/fail/warn/warn.
+
+**Known gap.** A timestamp in the right format but with an impossible value
+(e.g. `31.02.2026 25:99`) makes `transform_fact` itself fail before the
+checks run. The run still fails loudly, but the error is a Postgres error
+instead of a DQ result.
+
 ## Lessons learned
 
 **The CKAN API only serves a rolling ~7-week window.** Older daily files
@@ -108,8 +172,8 @@ milestone.
 the token is read from `CKAN_API_TOKEN` in `.env`.
 
 **Source files are not always clean.** The file for 2026-10-12 contains
-malformed rows. The ingestion validates the header and file size/MD5, but a
-row-level data quality check is still missing (final milestone).
+malformed rows. pandas dropped them without a reliable count, so we added a
+quarantine for bad lines and row-level DQ checks (see *Data quality*).
 
 **Not every stop has a usable BPUIC.** Rows that only carry a SLOID cannot be
 normalised to a 7-digit `stop_id` and are currently skipped.

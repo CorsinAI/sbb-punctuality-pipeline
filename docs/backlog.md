@@ -26,7 +26,7 @@ reruns and backfills, one transformation.
 - [ ] Implement backfill from monthly archives — N1
 - [ ] Write one transformation: `fact_stop_event` → `mart_punctuality` — N2
 - [ ] Write Docker Compose setup (PostgreSQL + orchestrator) — Both
-- [ ] Write initial data-quality checks (e.g. null timestamps, duplicate journeys) — Both
+- [x] Write initial data-quality checks (e.g. null timestamps, duplicate journeys) — Both
 - [ ] Update README "Setup" section with run instructions — Both
 - [ ] Update docs with measured volume and finalised schema — Both
 
@@ -42,6 +42,6 @@ with partitioning and clustering, data-quality checks.
 - [ ] Partition `fact_stop_event` by operating day in BigQuery — N2
 - [ ] Cluster tables by stop/line where useful — N2
 - [ ] Migrate/extend orchestrator to the cloud path — N1
-- [ ] Extend data-quality checks (e.g. schema checks, delay outlier checks) — Both
+- [x] Extend data-quality checks (e.g. schema checks, delay outlier checks) — Both
 - [ ] Verify SLA: yesterday's data queryable by 08:00 — Both
 - [ ] Final README and documentation pass — Both

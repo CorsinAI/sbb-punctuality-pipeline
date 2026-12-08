@@ -4,8 +4,13 @@ Airflow DAG: ingest_daily
 Runs the daily Ist-Daten ingestion pipeline:
   1. download_and_load — download the CSV for the operating day, filter to
      the Central Switzerland stop list, load into staging.raw_stop_event.
+     Lines with a wrong field count are quarantined to data/quarantine/.
   2. transform_fact — parse timestamps, compute delays, load fact_stop_event.
-  3. transform_mart — aggregate into mart_punctuality.
+  3. dq_fact — data-quality checks on ingest log, staging and fact. A failed
+     check fails the run, so bad data never reaches the mart.
+  4. transform_mart — aggregate into mart_punctuality.
+  5. dq_mart — reconcile mart with fact, value ranges, freshness.
+  DQ results are stored in public.dq_check_result (src/dq/run_checks.py).
 
 Schedule: 06:00 Europe/Zurich daily.
 Operating-day mapping: the run at 06:00 on day D processes day D-1
@@ -119,4 +124,15 @@ with DAG(
         python_callable=_run_transform_mart,
     )
 
-    download_and_load >> transform_fact >> transform_mart
+    # DQ tasks: no retries — a failed check is deterministic, retrying only
+    # delays the alert. Fix the data/code, then clear the task to rerun.
+    dq_command = (
+        "python /opt/airflow/src/dq/run_checks.py "
+        "--date {{ data_interval_start.format('YYYY-MM-DD') }} "
+        "--seeds /opt/airflow/seeds/stops_central_ch.csv "
+        "--layer "
+    )
+    dq_fact = BashOperator(task_id="dq_fact", bash_command=dq_command + "fact", retries=0)
+    dq_mart = BashOperator(task_id="dq_mart", bash_command=dq_command + "mart", retries=0)
+
+    download_and_load >> transform_fact >> dq_fact >> transform_mart >> dq_mart
