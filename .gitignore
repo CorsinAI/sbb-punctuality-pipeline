@@ -24,7 +24,9 @@ infra/terraform/**/*.tfstate.*
 infra/terraform/**/.terraform.lock.hcl
 infra/terraform/**/*.tfvars
 
-# GCP credentials
+# GCP credentials (key goes to secrets/gcp-key.json, mounted read-only into Airflow)
+secrets/*
+!secrets/.gitkeep
 *credentials*.json
 *service-account*.json
 *key*.json
@@ -38,3 +40,11 @@ Thumbs.db
 
 # Airflow
 airflow-logs/
+
+# Local AI assistant config / notes
+.gitignore
+.claude/
+.codex/
+AGENTS.md
+CLAUDE.md
+DEFENCE_PREP.md

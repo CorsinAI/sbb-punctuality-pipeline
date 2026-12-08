@@ -19,12 +19,19 @@ x-airflow-common: &airflow-common
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
     CKAN_API_URL: ${CKAN_API_URL}
     CKAN_API_TOKEN: ${CKAN_API_TOKEN}
+    # Cloud path (upload_raw_gcs, load_bigquery); skipped unless GCP_ENABLED=true
+    GCP_ENABLED: ${GCP_ENABLED:-false}
+    GCP_PROJECT_ID: ${GCP_PROJECT_ID:-}
+    GCS_BUCKET: ${GCS_BUCKET:-}
+    BQ_DATASET: ${BQ_DATASET:-sbb_punctuality}
+    GOOGLE_APPLICATION_CREDENTIALS: /opt/airflow/secrets/gcp-key.json
   volumes:
     - ./dags:/opt/airflow/dags
     - ./src:/opt/airflow/src
     - ./sql:/opt/airflow/sql
     - ./seeds:/opt/airflow/seeds
     - ./data:/opt/airflow/data
+    - ./secrets:/opt/airflow/secrets:ro
     - airflow-logs:/opt/airflow/logs
   networks:
     - sbb-net

@@ -1,0 +1,23 @@
+[
+  {"name": "betriebstag",             "type": "DATE",     "mode": "REQUIRED", "description": "Operating day (partition column)"},
+  {"name": "fahrt_bezeichner",        "type": "STRING",   "mode": "REQUIRED", "description": "Journey ID"},
+  {"name": "betreiber_abk",           "type": "STRING",   "mode": "NULLABLE", "description": "Operator abbreviation"},
+  {"name": "produkt_id",              "type": "STRING",   "mode": "NULLABLE", "description": "Transport mode (Zug, Bus, ...)"},
+  {"name": "linien_text",             "type": "STRING",   "mode": "NULLABLE", "description": "Line (cluster column 2)"},
+  {"name": "bpuic",                   "type": "STRING",   "mode": "REQUIRED", "description": "Original BPUIC value from the CSV"},
+  {"name": "stop_id",                 "type": "INT64",    "mode": "REQUIRED", "description": "Normalised 7-digit stop ID (cluster column 1)"},
+  {"name": "haltestellen_name",       "type": "STRING",   "mode": "NULLABLE", "description": "Stop name"},
+  {"name": "ankunftszeit",            "type": "DATETIME", "mode": "NULLABLE", "description": "Scheduled arrival, Swiss local time"},
+  {"name": "an_prognose",             "type": "DATETIME", "mode": "NULLABLE", "description": "Actual/forecast arrival, Swiss local time"},
+  {"name": "an_prognose_status",      "type": "STRING",   "mode": "NULLABLE", "description": "Arrival prediction status"},
+  {"name": "abfahrtszeit",            "type": "DATETIME", "mode": "NULLABLE", "description": "Scheduled departure, Swiss local time"},
+  {"name": "ab_prognose",             "type": "DATETIME", "mode": "NULLABLE", "description": "Actual/forecast departure, Swiss local time"},
+  {"name": "ab_prognose_status",      "type": "STRING",   "mode": "NULLABLE", "description": "Departure prediction status"},
+  {"name": "arrival_delay_seconds",   "type": "INT64",    "mode": "NULLABLE", "description": "an_prognose - ankunftszeit in seconds"},
+  {"name": "departure_delay_seconds", "type": "INT64",    "mode": "NULLABLE", "description": "ab_prognose - abfahrtszeit in seconds"},
+  {"name": "is_on_time",              "type": "BOOL",     "mode": "NULLABLE", "description": "arrival_delay_seconds < 180 (SBB definition)"},
+  {"name": "faellt_aus_tf",           "type": "BOOL",     "mode": "REQUIRED", "description": "Cancelled"},
+  {"name": "zusatzfahrt_tf",          "type": "BOOL",     "mode": "REQUIRED", "description": "Extra journey"},
+  {"name": "durchfahrt_tf",           "type": "BOOL",     "mode": "REQUIRED", "description": "Pass-through (always false, pass-throughs are filtered out)"},
+  {"name": "loaded_at",               "type": "DATETIME", "mode": "NULLABLE", "description": "Load time in Postgres"}
+]

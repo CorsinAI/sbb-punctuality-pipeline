@@ -12,6 +12,11 @@ Runs the daily Ist-Daten ingestion pipeline:
   5. dq_mart — reconcile mart with fact, value ranges, freshness.
   DQ results are stored in public.dq_check_result (src/dq/run_checks.py).
 
+Cloud path (src/cloud/gcp_export.py), skipped unless GCP_ENABLED=true:
+  - upload_raw_gcs — raw CSV → GCS data lake (parallel to the transforms).
+  - load_bigquery — fact + mart of the day → BigQuery partition, after
+    dq_mart, so only checked data reaches the warehouse.
+
 Schedule: 06:00 Europe/Zurich daily.
 Operating-day mapping: the run at 06:00 on day D processes day D-1
 (= data_interval_start). This matches the source: the file for day D
@@ -135,4 +140,15 @@ with DAG(
     dq_fact = BashOperator(task_id="dq_fact", bash_command=dq_command + "fact", retries=0)
     dq_mart = BashOperator(task_id="dq_mart", bash_command=dq_command + "mart", retries=0)
 
-    download_and_load >> transform_fact >> dq_fact >> transform_mart >> dq_mart
+    # Cloud path. Exit code 99 (GCP_ENABLED not true) marks the task as
+    # skipped — BashOperator's default skip_on_exit_code.
+    cloud_command = (
+        "python /opt/airflow/src/cloud/gcp_export.py "
+        "--date {{ data_interval_start.format('YYYY-MM-DD') }} "
+        "--step "
+    )
+    upload_raw_gcs = BashOperator(task_id="upload_raw_gcs", bash_command=cloud_command + "raw")
+    load_bigquery = BashOperator(task_id="load_bigquery", bash_command=cloud_command + "warehouse")
+
+    download_and_load >> transform_fact >> dq_fact >> transform_mart >> dq_mart >> load_bigquery
+    download_and_load >> upload_raw_gcs

@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+project_id = "your-gcp-project-id"
+
+# Optional overrides:
+# region        = "europe-west6"
+# bucket_name   = "your-globally-unique-bucket-name"
+# dataset_id    = "sbb_punctuality"
+# allow_destroy = false

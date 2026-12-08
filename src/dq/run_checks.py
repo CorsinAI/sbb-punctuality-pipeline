@@ -85,6 +85,8 @@ class Check:
     def rule(self) -> str:
         """Human-readable thresholds, stored next to the result."""
         parts = []
+        if self.fail_below is not None and self.fail_below == self.fail_above:
+            return f"fail if != {self.fail_below:g}"
         if self.fail_below is not None:
             parts.append(f"fail < {self.fail_below:g}")
         if self.fail_above is not None:

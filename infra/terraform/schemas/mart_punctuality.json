@@ -1,0 +1,14 @@
+[
+  {"name": "betriebstag",       "type": "DATE",    "mode": "REQUIRED", "description": "Operating day (partition column)"},
+  {"name": "stop_id",           "type": "INT64",   "mode": "REQUIRED", "description": "7-digit stop ID (cluster column 1)"},
+  {"name": "haltestellen_name", "type": "STRING",  "mode": "NULLABLE", "description": "Stop name"},
+  {"name": "linien_text",       "type": "STRING",  "mode": "REQUIRED", "description": "Line (cluster column 2)"},
+  {"name": "hour_of_day",       "type": "INT64",   "mode": "REQUIRED", "description": "0..23, from scheduled arrival (or departure at origin stops)"},
+  {"name": "total_trips",       "type": "INT64",   "mode": "REQUIRED", "description": "All stop events incl. cancellations"},
+  {"name": "on_time_trips",     "type": "INT64",   "mode": "REQUIRED", "description": "Non-cancelled, arrival delay < 180 s"},
+  {"name": "trips_with_delay",  "type": "INT64",   "mode": "REQUIRED", "description": "Non-cancelled with arrival delay data (on_time_pct denominator)"},
+  {"name": "on_time_pct",       "type": "NUMERIC", "mode": "NULLABLE", "description": "100 * on_time_trips / trips_with_delay"},
+  {"name": "avg_delay_seconds", "type": "NUMERIC", "mode": "NULLABLE", "description": "Average arrival delay of non-cancelled trips"},
+  {"name": "cancelled_trips",   "type": "INT64",   "mode": "REQUIRED", "description": "Cancelled stop events"},
+  {"name": "loaded_at",         "type": "DATETIME","mode": "NULLABLE", "description": "Load time in Postgres"}
+]

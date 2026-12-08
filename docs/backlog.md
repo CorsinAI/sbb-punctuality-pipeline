@@ -35,12 +35,12 @@ reruns and backfills, one transformation.
 Cloud path: Terraform for GCS + BigQuery, cloud ingestion, BigQuery models
 with partitioning and clustering, data-quality checks.
 
-- [ ] Write Terraform for GCS bucket (data lake) — Both
-- [ ] Write Terraform for BigQuery dataset — Both
+- [x] Write Terraform for GCS bucket (data lake) — Both
+- [x] Write Terraform for BigQuery dataset — Both
 - [ ] Adapt ingestion to write raw files to GCS — N1
 - [ ] Adapt loader to write curated tables to BigQuery — N2
-- [ ] Partition `fact_stop_event` by operating day in BigQuery — N2
-- [ ] Cluster tables by stop/line where useful — N2
+- [x] Partition `fact_stop_event` by operating day in BigQuery — N2
+- [x] Cluster tables by stop/line where useful — N2
 - [ ] Migrate/extend orchestrator to the cloud path — N1
 - [x] Extend data-quality checks (e.g. schema checks, delay outlier checks) — Both
 - [ ] Verify SLA: yesterday's data queryable by 08:00 — Both

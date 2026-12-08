@@ -13,6 +13,7 @@
 | Added **`trips_with_delay`** to `mart_punctuality` as the `on_time_pct` denominator | The first version divided by all non-cancelled trips. See *Lessons learned*. |
 | Added **Grafana** as a serving layer (provisioned Postgres datasource) | Lets the commuter use case be explored visually; credentials come from `.env`, not from tracked files. |
 | Added **data-quality checks** (`dq_fact`, `dq_mart`) and a **bad-line quarantine** (final milestone) | Malformed source lines were dropped silently, and nothing checked the loaded data. See *Data quality*. |
+| Added **Terraform** for a GCS bucket, a BigQuery dataset with partitioned and clustered tables, and a pipeline service account (final milestone) | Cloud path required for the final milestone. See *Cloud path*. |
 
 ## Flow
 
@@ -39,6 +40,11 @@ flowchart LR
         J[(PostgreSQL<br/>mart_punctuality)]
     end
 
+    subgraph Cloud["Cloud (GCP, Terraform, optional)"]
+        GCS[(GCS bucket<br/>raw/ist-daten/betriebstag=…)]
+        BQ[(BigQuery<br/>fact + mart<br/>partitioned, clustered)]
+    end
+
     subgraph Transformation
         K[Parse timestamps,<br/>compute delays]
         L[Aggregate by<br/>stop × line × hour × day]
@@ -63,6 +69,9 @@ flowchart LR
     J --> M
     J --> N
     S --> N
+    G -- upload_raw_gcs --> GCS
+    DQM -- load_bigquery --> BQ
+    BQ --> M
 
     O[Airflow<br/>daily 06:00 Europe/Zurich<br/>previous day] -.-> B
     O -.-> K
@@ -71,7 +80,9 @@ flowchart LR
     O -.-> DQM
 
     classDef local fill:#e8f4ea,stroke:#4a7c59
+    classDef cloud fill:#e8eef8,stroke:#4a6a9c
     class G,H,I,J,R,S local
+    class GCS,BQ cloud
 ```
 
 ## Table grains
@@ -198,10 +209,86 @@ empty Postgres volume. We verified the schema by starting a second Compose
 project (`docker compose -p <name> up`) with fresh volumes, which simulates a
 clean clone without destroying the local data.
 
+## Cloud path: GCS + BigQuery (final milestone)
+
+All cloud resources are defined in Terraform (`infra/terraform/`):
+
+| Resource | Purpose |
+|---|---|
+| GCS bucket `<project>-sbb-raw` | Data lake: the untouched daily CSV, `raw/ist-daten/betriebstag=YYYY-MM-DD/` |
+| BigQuery dataset `sbb_punctuality` | Warehouse with `fact_stop_event` and `mart_punctuality` |
+| Service account `sbb-pipeline` | Used by Airflow; least privilege (see below) |
+
+**Location `europe-west6` (Zurich)** for bucket and dataset. The data stays
+in Switzerland, and BigQuery can only load from a bucket in a compatible
+location.
+
+**Partitioning by `betriebstag` (DAY).** Every run writes exactly one
+operating day, and every analyst question covers a date range. With daily
+partitions:
+- an idempotent rerun replaces one partition (`WRITE_TRUNCATE` on
+  `table$YYYYMMDD`) instead of running DELETE + INSERT on the whole table,
+- queries only scan (and pay for) the days they filter on.
+
+`fact_stop_event` has `require_partition_filter = true`, so a query without a
+date filter is rejected instead of scanning the full history.
+
+**Clustering by `stop_id`, then `linien_text`.** The typical query is "this
+stop (and line) over a period" (e.g. Luzern, S1, mornings in November).
+Clustering sorts the data inside each partition by these columns, so BigQuery
+reads only the blocks of the requested stop. `stop_id` comes first because
+every question starts from a stop; the line narrows it further.
+
+*Trade-off:* with ~5k rows per day each partition is only about 1 MB.
+Google's BigQuery guidance prefers clustering alone when partitions would be
+very small, and the performance gain at our size is negligible. We partition
+anyway because the main reason here is not speed: one partition per
+operating day matches how the pipeline writes (replace one day per run), and
+it enables the partition-filter guard. Daily partitions also stay far below
+BigQuery's limit of 10,000 partitions per table (~27 years). If the volume
+stayed this small long term, monthly partitions would be the alternative.
+
+**Times as `DATETIME`, not `TIMESTAMP`.** The source gives Swiss local time
+without a timezone. A BigQuery `TIMESTAMP` is UTC, so the values would be
+shifted by 1–2 hours; `DATETIME` keeps them as they are.
+
+**Raw files age into cheaper storage.** Lifecycle rules move objects to
+Nearline after 30 days and to Archive after 365 days (~650 MB per day,
+~20 GB per month). They are not deleted: the raw file is the source of truth
+for reprocessing.
+
+**Least-privilege service account.** `storage.objectAdmin` on the bucket only,
+`bigquery.dataEditor` on the dataset only, `bigquery.jobUser` on the project
+(BigQuery jobs are project-level). Its key is created with `gcloud`, not with
+Terraform, because a Terraform-created key would be stored in plain text in
+the state file.
+
+**Postgres stays.** Transformations and DQ checks keep running in Postgres;
+BigQuery is the warehouse that holds the history for analysts. This keeps the
+local stack runnable without a cloud account.
+
+**DAG tasks for the cloud path** (`src/cloud/gcp_export.py`):
+
+| Task | Runs after | Does |
+|---|---|---|
+| `upload_raw_gcs` | `download_and_load` (parallel to the transforms) | Uploads the raw CSV to `raw/ist-daten/betriebstag=YYYY-MM-DD/`; skips if the object already has the same MD5, verifies the MD5 after upload |
+| `load_bigquery` | `dq_mart` | Loads the day's fact and mart rows into `table$YYYYMMDD` with `WRITE_TRUNCATE`, then compares the row count in BigQuery with Postgres |
+
+- **Only checked data reaches the warehouse:** `load_bigquery` runs after
+  both DQ tasks.
+- **Switch:** both tasks only run with `GCP_ENABLED=true` in `.env`.
+  Otherwise the script exits with code 99, which Airflow's BashOperator shows
+  as *skipped*, not failed, so the local stack works without GCP.
+- **Schema from BigQuery:** the load reads the column list and types from the
+  existing table (defined in Terraform), so `infra/terraform/schemas/` is the
+  only place the warehouse schema is defined.
+- **JSON load instead of CSV or Parquet:** ~5k rows per day fit easily in one
+  request; JSON needs no temporary file, no extra library (pyarrow), and has no
+  CSV quoting problems.
+- **Credentials:** the service-account key lives in `secrets/gcp-key.json`
+  (git-ignored), mounted read-only into the Airflow containers.
+
 ## Open questions (final milestone)
 
 - Archive download for dates outside the CKAN ~7-week rolling window.
-- GCS data lake for raw files (Terraform).
-- BigQuery as warehouse (partitioning by `betriebstag`, clustering by
-  `stop_id`).
 - Split out dim_stop and dim_line from the denormalised fact table.
