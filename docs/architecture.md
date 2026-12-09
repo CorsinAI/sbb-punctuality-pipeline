@@ -13,6 +13,7 @@
 | Added **`trips_with_delay`** to `mart_punctuality` as the `on_time_pct` denominator | The first version divided by all non-cancelled trips. See *Lessons learned*. |
 | Added **Grafana** as a serving layer (provisioned Postgres datasource) | Lets the commuter use case be explored visually; credentials come from `.env`, not from tracked files. |
 | Added **data-quality checks** (`dq_fact`, `dq_mart`) and a **bad-line quarantine** (final milestone) | Malformed source lines were dropped silently, and nothing checked the loaded data. See *Data quality*. |
+| Delays and on-time flag only from **measured (`REAL`) times** (final milestone) | `PROGNOSE` values are unconfirmed forecasts (0.8 % of rows, avg. 134 s vs. 60 s measured). See `data_source.md`, *Prediction status*. |
 | Added **Terraform** for a GCS bucket, a BigQuery dataset with partitioned and clustered tables, and a pipeline service account (final milestone) | Cloud path required for the final milestone. See *Cloud path*. |
 
 ## Flow
@@ -139,7 +140,7 @@ number, compared with warn/fail thresholds. Two DAG tasks run them:
 
 | Task | Runs after | Checks |
 |---|---|---|
-| `dq_fact` | `transform_fact` | ingest log present; bad-line share (warn > 0 %, fail > 0.1 %); staging volume (fail < 1000 rows); seed stops missing (warn > 0, fail > 5); fact volume vs. median of previous 7 days (warn < 60 % or > 150 %, fail < 30 %); fact rows = non-pass-through staging rows; duplicate grain `(betriebstag, fahrt_bezeichner, stop_id)`; unparseable timestamps; rows without any schedule time; schedule outside the operating day; delays outside −15 min…+6 h; `is_on_time` consistent with the delay; cancellation share (warn only) |
+| `dq_fact` | `transform_fact` | ingest log present; bad-line share (warn > 0 %, fail > 0.1 %); staging volume (fail < 1000 rows); seed stops missing (warn > 0, fail > 5); fact volume vs. median of previous 7 days (warn < 60 % or > 150 %, fail < 30 %); fact rows = non-pass-through staging rows; duplicate grain `(betriebstag, fahrt_bezeichner, stop_id)`; unparseable timestamps; rows without any schedule time; schedule outside the operating day; delays outside −15 min…+6 h; `is_on_time` consistent with the delay; share of measured (`REAL`) arrivals (warn < 85 %); cancellation share (warn only) |
 | `dq_mart` | `transform_mart` | mart `SUM(total_trips)` = fact rows with a schedule time; mart not empty; percentages and counts in range; freshness (warn if newest day > 2 days old) |
 
 - **fail** → task exits non-zero, the run is marked failed. Because `dq_fact`
@@ -158,7 +159,7 @@ not stop the pipeline, a systematic problem (e.g. > 1 % of rows) should.
 Freshness only warns, because during a backfill of old days the newest loaded
 day is legitimately in the past.
 
-**Why plain SQL and no framework (Great Expectations, Soda)?** 17 checks on
+**Why plain SQL and no framework (Great Expectations, Soda)?** 18 checks on
 one database do not justify another dependency, the checks are easy to read
 in the oral defence, and the SQL ports to BigQuery with few changes.
 

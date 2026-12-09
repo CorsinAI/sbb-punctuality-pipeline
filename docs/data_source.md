@@ -60,6 +60,27 @@ Derived metric: `arrival_delay = AN_PROGNOSE - ANKUNFTSZEIT` (seconds).
 "On time" is defined as `arrival_delay < 3 minutes`, following the SBB
 definition.
 
+### Prediction status
+
+`AN_PROGNOSE` is only a real measurement when `AN_PROGNOSE_STATUS = 'REAL'`.
+Distribution in our fact table (all loaded days, ~75k arrival rows):
+
+| `AN_PROGNOSE_STATUS` | Share | Avg. delay | Meaning |
+|---|---|---|---|
+| `REAL` | 78.8 % | 60 s | Measured actual time |
+| NULL | 17.6 % | – | No arrival (origin stop, cancellation) |
+| `UNBEKANNT` | 2.8 % | – | Unknown, no actual time |
+| `PROGNOSE` | 0.8 % | 134 s | Forecast that was never confirmed |
+
+**Decision:** delays and `is_on_time` are computed only for `REAL` times
+(arrival and departure separately). `PROGNOSE` rows stay in the fact table
+with their timestamps and status, but have NULL delays, so they do not count
+towards punctuality. Including them would mix forecasts with measurements:
+their average "delay" is more than twice the measured one. The DQ check
+`measured_arrival_pct` warns if fewer than 85 % of non-cancelled arrivals are
+measured (currently ~95 %), because the punctuality figures would then rest
+on a shrinking, possibly biased subset.
+
 ## Volume
 
 - Daily file size: ~620–670 MB on weekdays, ~545 MB on Saturdays
@@ -77,7 +98,7 @@ file, so PostgreSQL stores far less data than the raw CSV contains.
 | Late or missing daily file (source publishes after our expected time, or not at all) | Retry download with backoff; skip dates already successfully loaded; alert on repeated failure; backfill missed dates later from the daily source or monthly archive. |
 | Malformed lines (wrong field count, seen in the 2026-10-12 file) | Pre-scan quarantines them to `data/quarantine/<date>_bad_lines.csv` and skips them; the share is checked by `bad_line_pct` (warn > 0 %, fail > 0.1 %). See `architecture.md`, *Data quality*. |
 | Incomplete or wrong data after loading (missing stops, duplicates, implausible delays, volume drops) | Row-level and reconciliation checks in `dq_fact` / `dq_mart`; results in `public.dq_check_result`. |
-| Prediction status fields (`AN_PROGNOSE_STATUS`, `AB_PROGNOSE_STATUS`) may indicate unreliable or missing predictions | TODO — define handling per status value once value distributions are inspected. |
+| Prediction status fields (`AN_PROGNOSE_STATUS`, `AB_PROGNOSE_STATUS`) may indicate unreliable or missing predictions | Delays and on-time flag only from `REAL` (measured) times; see *Prediction status*. |
 
 ## Licence
 

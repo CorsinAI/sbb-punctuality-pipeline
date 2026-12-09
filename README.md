@@ -292,6 +292,21 @@ ORDER BY betriebstag, linien_text, hour_of_day
 LIMIT 20;
 ```
 
+### Unit tests
+
+The tests need no Docker, database or network (Python ≥ 3.11):
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m pytest tests
+```
+
+They cover BPUIC normalisation, header validation, the bad-line quarantine
+(including that its line numbers make pandas skip exactly the bad lines), the
+DQ threshold logic and check catalogue, and the GCP export helpers (including
+that every BigQuery column exists in the Postgres table it is loaded from).
+
 ## Repo structure
 
 ```
@@ -300,6 +315,7 @@ LIMIT 20;
 ├── docker-compose.yml          # PostgreSQL + Airflow (webserver, scheduler)
 ├── Dockerfile                  # Airflow image with Python dependencies
 ├── requirements.txt
+├── requirements-dev.txt        # + pytest, for the unit tests
 ├── .env.example                # Environment variable template
 ├── dags/
 │   └── ingest_daily.py         # Airflow DAG: download → staging → fact → DQ → mart → DQ
@@ -330,7 +346,7 @@ LIMIT 20;
 ├── infra/
 │   └── terraform/              # GCS bucket, BigQuery dataset + tables, service account
 │       └── schemas/            # BigQuery table schemas (JSON)
-└── tests/                      # (future)
+└── tests/                      # pytest unit tests (ingestion, DQ, GCP export)
 ```
 
 ## Known limitations

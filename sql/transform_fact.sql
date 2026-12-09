@@ -8,6 +8,14 @@
 -- are excluded from the fact table because they are not real stop events.
 -- Cancellations (FAELLT_AUS_TF = 'true') are KEPT because we need to count them.
 --
+-- Prediction status: delays (and is_on_time) are computed only when the
+-- actual time is a measurement, i.e. AN_/AB_PROGNOSE_STATUS = 'REAL'.
+-- 'PROGNOSE' is a forecast that was never confirmed (0.8 percent of rows, avg
+-- "delay" 134 s vs 60 s for REAL); 'UNBEKANNT' and NULL have no actual time.
+-- (No percent signs in this file: psycopg2 would read them as parameters.)
+-- Those rows stay in the fact table with their timestamps and status, but
+-- their delay columns are NULL, so they do not count towards punctuality.
+--
 -- Idempotent: DELETE + INSERT for the given operating day.
 -- The %(betriebstag)s parameter is the operating day in DD.MM.YYYY format.
 
@@ -76,9 +84,10 @@ SELECT
         ELSE NULL
     END                                                             AS ab_prognose,
     r.ab_prognose_status,
-    -- Arrival delay in seconds (AN_PROGNOSE - ANKUNFTSZEIT)
+    -- Arrival delay in seconds (AN_PROGNOSE - ANKUNFTSZEIT), measured times only
     CASE
-        WHEN r.an_prognose ~ '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}'
+        WHEN r.an_prognose_status = 'REAL'
+             AND r.an_prognose ~ '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}'
              AND r.ankunftszeit ~ '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}'
             THEN EXTRACT(EPOCH FROM (
                 CASE
@@ -95,9 +104,10 @@ SELECT
             ))::INTEGER
         ELSE NULL
     END                                                             AS arrival_delay_seconds,
-    -- Departure delay in seconds (AB_PROGNOSE - ABFAHRTSZEIT)
+    -- Departure delay in seconds (AB_PROGNOSE - ABFAHRTSZEIT), measured times only
     CASE
-        WHEN r.ab_prognose ~ '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}'
+        WHEN r.ab_prognose_status = 'REAL'
+             AND r.ab_prognose ~ '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}'
              AND r.abfahrtszeit ~ '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}'
             THEN EXTRACT(EPOCH FROM (
                 CASE
@@ -114,9 +124,11 @@ SELECT
             ))::INTEGER
         ELSE NULL
     END                                                             AS departure_delay_seconds,
-    -- On-time flag: arrival delay < 180 seconds (3 minutes, SBB definition)
+    -- On-time flag: arrival delay < 180 seconds (3 minutes, SBB definition),
+    -- measured times only (same condition as arrival_delay_seconds)
     CASE
-        WHEN r.an_prognose ~ '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}'
+        WHEN r.an_prognose_status = 'REAL'
+             AND r.an_prognose ~ '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}'
              AND r.ankunftszeit ~ '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}'
             THEN (
                 EXTRACT(EPOCH FROM (

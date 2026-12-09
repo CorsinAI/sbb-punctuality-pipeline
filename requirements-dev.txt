@@ -1,0 +1,3 @@
+# For running the tests locally (python -m pytest).
+-r requirements.txt
+pytest>=8,<9

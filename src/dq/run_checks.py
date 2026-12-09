@@ -265,6 +265,18 @@ CHECKS: list[Check] = [
         fail_above=0,
     ),
     Check(
+        name="measured_arrival_pct",
+        layer="fact",
+        description="% of non-cancelled arrivals with a measured (REAL) time, i.e. that count towards punctuality.",
+        sql="""
+            SELECT 100.0 * COUNT(*) FILTER (WHERE an_prognose_status = 'REAL')
+                   / NULLIF(COUNT(*), 0)
+            FROM public.fact_stop_event
+            WHERE betriebstag = %(day)s AND ankunftszeit IS NOT NULL AND NOT faellt_aus_tf
+        """,
+        warn_below=85,
+    ),
+    Check(
         name="cancelled_pct",
         layer="fact",
         description="% of fact rows that are cancellations (high values can be real disruptions).",
@@ -339,7 +351,8 @@ def run_checks(conn, day: date, layer: str, expected_stops: int) -> list[dict]:
             cur.execute(DQ_SCHEMA_SQL.read_text())
             for check in (c for c in CHECKS if c.layer == layer):
                 cur.execute(check.sql, params)
-                raw = cur.fetchone()[0]
+                row = cur.fetchone()  # no row (e.g. no ingest log yet) → skip
+                raw = row[0] if row else None
                 value = float(raw) if isinstance(raw, (int, float, Decimal)) else None
                 results.append({
                     "check": check,
