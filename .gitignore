@@ -41,16 +41,4 @@ Thumbs.db
 # Airflow
 airflow-logs/
 
-# Local AI assistant config / notes
-.claude/
-.codex/
-AGENTS.md
-CLAUDE.md
-DEFENCE_PREP.md
-
-# Local, not part of the submission (slides etc.)
-local_docs/
-
-# Windows metadata created when copying files into WSL
-*:Zone.Identifier
 
