@@ -46,4 +46,5 @@ with partitioning and clustering, data-quality checks.
 - [x] Extend data-quality checks (e.g. schema checks, delay outlier checks) — Both
 - [ ] Verify SLA: yesterday's data queryable by 08:00 — Both (a run takes up to 8 minutes, so a
   06:00 start leaves enough time; a scheduled 06:00 run has not been observed yet)
-- [ ] Final README and documentation pass — Both
+- [x] Alert when a task fails for good — CH
+- [x] Final README and documentation pass — Both

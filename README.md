@@ -266,7 +266,9 @@ ORDER BY departure_hour;
 ```
 
 Three days give at most 15 trains per hour, so one late train changes the result by about
-7 percentage points. For a real recommendation, load more days.
+7 percentage points. Over 17 days (23 November to 9 December), hour 7 has only 81.0 %
+(84 trains) and hour 14 is the best busy hour with 100 % (82 trains). For a real
+recommendation, load more days.
 
 **On which corridor and at which hour do cancellations cluster?**
 
@@ -290,6 +292,27 @@ JOIN sbb_punctuality.dim_date AS d ON d.date = m.betriebstag
 WHERE m.betriebstag BETWEEN '2026-12-07' AND '2026-12-09'
 GROUP BY m.betriebstag, d.weekday
 ORDER BY m.betriebstag;
+```
+
+**How does punctuality change from week to week?** This needs the days from 23 November to
+6 December, about 4 to 5 minutes per day to load:
+
+```bash
+docker compose exec airflow-scheduler airflow dags backfill --start-date 2026-11-23T06:00:00+01:00 --end-date 2026-12-06T06:00:00+01:00 cloud_daily
+```
+
+Expected: 91.0 % for the week of 23 November and 92.1 % for the week of 30 November.
+
+```sql
+SELECT
+  DATE_TRUNC(betriebstag, WEEK(MONDAY)) AS week_start,
+  COUNT(DISTINCT betriebstag) AS days,
+  ROUND(100 * SUM(on_time_trips) / SUM(trips_with_delay), 1) AS on_time_pct,
+  SUM(cancelled_trips) AS cancelled
+FROM sbb_punctuality.mart_punctuality
+WHERE betriebstag BETWEEN '2026-11-23' AND '2026-12-06'
+GROUP BY week_start
+ORDER BY week_start;
 ```
 
 Combine percentages as `SUM(on_time_trips) / SUM(trips_with_delay)`, as above. An average
@@ -361,6 +384,10 @@ terraform destroy
   questions*).
 - Cancelled trains do not lower the on-time share. They are counted in `cancelled_trips`.
 - The Terraform state is a local file, so only one person can manage the cloud resources.
+- We loaded 17 days (23 November to 9 December 2026). That is enough to compare weeks, not
+  months.
+- The daily 06:00 start has not been observed yet. Our runs were started by hand or as
+  backfills.
 - Airflow runs on one machine and uses a service-account key file. In a real production
   setup, Workload Identity would be safer.
 
