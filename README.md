@@ -305,6 +305,7 @@ headers), the quality-check logic, and that the BigQuery SQL fits the Terraform 
 | `Date … not found in CKAN window` | The day is older than ~7 weeks or not published yet (published at ~05:10 the next day). |
 | All `cloud_daily` tasks are skipped | `GCP_ENABLED` is not `true`. Change `.env`, then run `docker compose up -d`. |
 | `airflow-init` fails with `Permission denied: /opt/airflow/logs/…` | `AIRFLOW_UID` does not match an existing log volume. Set it to the value used before (default `50000`). |
+| `ingest_daily` fails with `column "trips_with_delay" … does not exist` | The local database is from an older version of this project. `docker compose down -v` deletes it (**including all local data**), and `docker compose up -d` creates a new one. BigQuery is not affected. |
 | A `dq_…` task is red | A quality check failed. Its name and value are in the task log and in `dq_check_result`. |
 
 ## Remove the cloud resources
