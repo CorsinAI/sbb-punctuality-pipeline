@@ -1,0 +1,6 @@
+[
+  {"name": "line_key", "type": "STRING", "mode": "REQUIRED", "description": "MD5 of operator|product|line (key)"},
+  {"name": "betreiber_abk", "type": "STRING", "mode": "NULLABLE", "description": "Operator abbreviation"},
+  {"name": "produkt_id", "type": "STRING", "mode": "NULLABLE", "description": "Transport mode"},
+  {"name": "linien_text", "type": "STRING", "mode": "NULLABLE", "description": "Line as shown to passengers"}
+]
