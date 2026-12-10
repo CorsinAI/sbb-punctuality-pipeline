@@ -10,11 +10,12 @@ It covers train, bus, tram, and boat services nationwide.
 
 ## Access method
 
-- **Daily files**: one CSV per operating day, published for the *previous*
-  day, downloadable without an account from opentransportdata.swiss.
-- **Historical backfill**: monthly ZIP archives back to 2016, available at
-  [archive.opentransportdata.swiss](https://archive.opentransportdata.swiss).
-- The CKAN API requires an API token (set `CKAN_API_TOKEN` in `.env`). The archive download is not implemented.
+- **Daily files**: one CSV per operating day, published for the *previous* day. Our
+  pipelines find the download address through the CKAN API, which needs a free API token
+  (`CKAN_API_TOKEN` in `.env`).
+- **Archive**: monthly ZIP files back to 2016 at
+  [archive.opentransportdata.swiss](https://archive.opentransportdata.swiss). Our pipelines
+  do not load them.
 
 ## Format
 
@@ -25,8 +26,7 @@ It covers train, bus, tram, and boat services nationwide.
 ## Update frequency
 
 - Daily: the file for operating day *D* becomes available on day *D+1*.
-- This drives our SLA target: yesterday's data should be queryable by 08:00
-  (see [docs/architecture.md](architecture.md)).
+- This drives our SLA target: yesterday's data should be queryable by 08:00.
 
 ## History
 
@@ -35,7 +35,10 @@ load the daily files, which are available for about 7 weeks.
 
 ## Schema (raw fields we use)
 
-| Column               | Meaning                                                        | Planned type   |
+All fields arrive as text. The type is the one in the BigQuery fact table; PostgreSQL uses
+`TIMESTAMP` without a time zone instead of `DATETIME`.
+
+| Column               | Meaning                                                        | Type           |
 |----------------------|-----------------------------------------------------------------|----------------|
 | `BETRIEBSTAG`        | Operating day of the journey                                    | DATE           |
 | `FAHRT_BEZEICHNER`   | Unique journey identifier                                        | STRING         |
@@ -45,11 +48,11 @@ load the daily files, which are available for about 7 weeks.
 | `BPUIC`               | Stop identifier (Swiss stop UIC number)                          | STRING/INTEGER |
 | `SLOID`              | Stop-location identifier (platform-level)                        | STRING         |
 | `HALTESTELLEN_NAME`  | Stop name                                                        | STRING         |
-| `ANKUNFTSZEIT`       | Scheduled arrival time                                           | TIMESTAMP      |
-| `AN_PROGNOSE`        | Predicted/actual arrival time                                    | TIMESTAMP      |
+| `ANKUNFTSZEIT`       | Scheduled arrival time                                           | DATETIME       |
+| `AN_PROGNOSE`        | Predicted/actual arrival time                                    | DATETIME       |
 | `AN_PROGNOSE_STATUS` | Status/quality of the arrival prediction                         | STRING         |
-| `ABFAHRTSZEIT`       | Scheduled departure time                                         | TIMESTAMP      |
-| `AB_PROGNOSE`        | Predicted/actual departure time                                  | TIMESTAMP      |
+| `ABFAHRTSZEIT`       | Scheduled departure time                                         | DATETIME       |
+| `AB_PROGNOSE`        | Predicted/actual departure time                                  | DATETIME       |
 | `AB_PROGNOSE_STATUS` | Status/quality of the departure prediction                       | STRING         |
 | `FAELLT_AUS_TF`      | Whether the journey was cancelled (boolean flag)                 | BOOLEAN        |
 | `ZUSATZFAHRT_TF`     | Whether this was an additional (unscheduled) journey             | BOOLEAN        |
@@ -86,17 +89,18 @@ on a shrinking, possibly biased subset.
 - Daily row count: ~2.5 million rows (12.5 million across the 5 files)
 - Row count after filtering to our 25 stops: ~5,000 rows per day (~0.2 % of the file)
 
-Filtering during ingestion therefore keeps only a small fraction of each
-file, so PostgreSQL stores far less data than the raw CSV contains.
+In the local path, filtering during ingestion therefore keeps only a small fraction of each
+file, so PostgreSQL stores far less data than the raw CSV contains. In the cloud path the full
+file stays in the data lake and the filter runs in BigQuery.
 
 ## Data-quality risks and mitigations
 
 | Risk | Mitigation |
 |------|------------|
-| Huge volume, mostly irrelevant stops/lines for our use case | Keep the raw daily file untouched in the data lake as the source of truth; filter to a defined stop list by `BPUIC` before loading into the warehouse; process and partition one operating day at a time. |
-| Late or missing daily file (source publishes after our expected time, or not at all) | Retry download with backoff; skip dates already successfully loaded; alert on repeated failure; backfill missed dates from the daily files within ~7 weeks. |
-| Malformed lines (wrong field count, seen in the 2026-10-12 file) | Pre-scan quarantines them to `data/quarantine/<date>_bad_lines.csv` and skips them; the share is checked by `bad_line_pct` (warn > 0 %, fail > 0.1 %). See `architecture.md`, *Data quality*. |
-| Incomplete or wrong data after loading (missing stops, duplicates, implausible delays, volume drops) | Row-level and reconciliation checks in `dq_fact` / `dq_mart`; results in `public.dq_check_result`. |
+| Huge volume, mostly irrelevant stops/lines for our use case | Keep the raw daily file untouched in the data lake as the source of truth; filter to a defined stop list by `BPUIC` when building the staging table; process and partition one operating day at a time. |
+| Late or missing daily file (source publishes after our expected time, or not at all) | The ingestion task retries 3 times. After the last attempt the run fails, and a message goes to `ALERT_WEBHOOK_URL` if one is set. Missed dates can be backfilled within ~7 weeks. A file that is already in the lake unchanged is not transferred again. |
+| Malformed lines (wrong field count, seen in the 2026-10-12 file) | They are counted and saved to `quarantine/` (bucket in the cloud path, `data/` in the local path) and not loaded; the share is checked by `bad_line_pct` (warn > 0 %, fail > 0.1 %). See `architecture.md`, *Data quality*. |
+| Incomplete or wrong data after loading (missing stops, duplicates, implausible delays, volume drops) | Row-level and reconciliation checks in `dq_fact` / `dq_mart`; results in the table `dq_check_result`. |
 | Prediction status fields (`AN_PROGNOSE_STATUS`, `AB_PROGNOSE_STATUS`) may indicate unreliable or missing predictions | Delays and on-time flag only from `REAL` (measured) times; see *Prediction status*. |
 
 ## Licence

@@ -21,7 +21,6 @@ data/*
 infra/terraform/**/.terraform/
 infra/terraform/**/*.tfstate
 infra/terraform/**/*.tfstate.*
-infra/terraform/**/.terraform.lock.hcl
 infra/terraform/**/*.tfvars
 
 # GCP credentials (key goes to secrets/gcp-key.json, mounted read-only into Airflow)
