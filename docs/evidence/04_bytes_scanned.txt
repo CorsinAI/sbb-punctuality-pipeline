@@ -1,0 +1,9 @@
+Bytes processed as reported by BigQuery after running each query (cache off)
+
+fact, Luzern, 1 day                          133,518 bytes   billed      10,485,760
+fact, Luzern, 3 days                         401,498 bytes   billed      10,485,760
+raw external table, Luzern, 1 day        659,530,575 bytes   billed     659,554,304
+raw external table, Luzern, 3 days     1,969,581,405 bytes   billed   1,970,274,304
+
+fact without a date filter is rejected:
+  400 Cannot query over table 'fact_stop_event' without a filter over column(s) 'betriebstag' that can be used for partition elimination; reason: invalidQuery, location: query, message: Cannot query over table 'fact_stop_event' without a filter over column(s) 'b

@@ -1,0 +1,96 @@
+## Objects in the data lake
+raw/ist-daten/operating_day=2000-01-01/header_only.csv 295 bytes {}
+raw/ist-daten/operating_day=2026-12-07/2026-12-07_istdaten.csv 666525682 bytes {'source_md5': '2f36f8621deede191ceb2c00791d7259', 'file_rows': '2584766', 'bad_lines': '0'}
+raw/ist-daten/operating_day=2026-12-08/2026-12-08_istdaten.csv 643525738 bytes {'source_md5': '57688a9e969baf266df8879a19d61d35', 'file_rows': '2493932', 'bad_lines': '0'}
+raw/ist-daten/operating_day=2026-12-09/2026-12-09_istdaten.csv 659530870 bytes {'source_md5': '7e9d82e17f5724a73b36a05b8f59bdaf', 'file_rows': '2558985', 'bad_lines': '0'}
+ref/stops_central_ch.csv 858 bytes {}
+
+## Tables, partitioning and clustering
+table_name | table_type | partitioned_by | clustered_by
+dim_date | BASE TABLE | None | None
+dim_line | BASE TABLE | None | None
+dim_stop | BASE TABLE | None | None
+dq_check_result | BASE TABLE | betriebstag | None
+fact_stop_event | BASE TABLE | betriebstag | stop_id, linien_text
+mart_punctuality | BASE TABLE | betriebstag | stop_id, linien_text
+raw_ist_daten_ext | EXTERNAL | operating_day | None
+ref_stops_ext | EXTERNAL | None | None
+stg_stop_event | BASE TABLE | betriebstag | stop_id
+
+## Rows per operating day
+betriebstag | staging | fact | mart
+2026-12-07 | 4976 | 4976 | 1934
+2026-12-08 | 5009 | 5009 | 1938
+2026-12-09 | 4965 | 4965 | 1935
+
+## Dimensions
+dimension | n
+dim_stop | 25
+dim_line | 52
+dim_date | 1095
+
+## Duplicates on the fact grain (expected: 0)
+duplicates
+0
+
+## Data-quality results
+betriebstag | layer | check_name | status | value | rule
+2026-12-07 | fact | bad_line_pct | pass | 0.0 | fail > 0.1, warn > 0
+2026-12-07 | fact | duplicate_grain_rows | pass | 0.0 | fail > 0
+2026-12-07 | fact | fact_rows_vs_median_pct | skip | None | fail < 40, fail > 160, warn < 70, warn > 130
+2026-12-07 | fact | fact_vs_staging_row_diff | pass | 0.0 | fail if != 0
+2026-12-07 | fact | implausible_delay_pct | pass | 0.0 | fail > 1, warn > 0
+2026-12-07 | fact | lake_row_diff_pct | pass | 0.0 | fail > 0.1, warn > 0
+2026-12-07 | fact | measured_arrival_pct | pass | 99.123 | warn < 85
+2026-12-07 | fact | missing_stops | pass | 0.0 | warn > 0
+2026-12-07 | fact | null_key_rows | pass | 0.0 | fail > 0
+2026-12-07 | fact | staging_rows | pass | 4976.0 | fail < 1000
+2026-12-07 | fact | unparseable_timestamp_pct | pass | 0.0 | fail > 2, warn > 0.5
+2026-12-07 | fact | wrong_operating_day | pass | 0.0 | fail > 0
+2026-12-07 | mart | fact_without_dim_line | pass | 0.0 | fail > 0
+2026-12-07 | mart | mart_invalid_rows | pass | 0.0 | fail > 0
+2026-12-07 | mart | mart_vs_fact_trip_diff | pass | 0.0 | fail if != 0
+2026-12-08 | fact | bad_line_pct | pass | 0.0 | fail > 0.1, warn > 0
+2026-12-08 | fact | duplicate_grain_rows | pass | 0.0 | fail > 0
+2026-12-08 | fact | fact_rows_vs_median_pct | pass | 100.663 | fail < 40, fail > 160, warn < 70, warn > 130
+2026-12-08 | fact | fact_vs_staging_row_diff | pass | 0.0 | fail if != 0
+2026-12-08 | fact | implausible_delay_pct | pass | 0.0 | fail > 1, warn > 0
+2026-12-08 | fact | lake_row_diff_pct | pass | 0.0 | fail > 0.1, warn > 0
+2026-12-08 | fact | measured_arrival_pct | pass | 99.046 | warn < 85
+2026-12-08 | fact | missing_stops | pass | 0.0 | warn > 0
+2026-12-08 | fact | null_key_rows | pass | 0.0 | fail > 0
+2026-12-08 | fact | staging_rows | pass | 5009.0 | fail < 1000
+2026-12-08 | fact | unparseable_timestamp_pct | pass | 0.0 | fail > 2, warn > 0.5
+2026-12-08 | fact | wrong_operating_day | pass | 0.0 | fail > 0
+2026-12-08 | mart | fact_without_dim_line | pass | 0.0 | fail > 0
+2026-12-08 | mart | mart_invalid_rows | pass | 0.0 | fail > 0
+2026-12-08 | mart | mart_vs_fact_trip_diff | pass | 0.0 | fail if != 0
+2026-12-09 | fact | bad_line_pct | pass | 0.0 | fail > 0.1, warn > 0
+2026-12-09 | fact | duplicate_grain_rows | pass | 0.0 | fail > 0
+2026-12-09 | fact | fact_rows_vs_median_pct | pass | 99.449 | fail < 40, fail > 160, warn < 70, warn > 130
+2026-12-09 | fact | fact_vs_staging_row_diff | pass | 0.0 | fail if != 0
+2026-12-09 | fact | implausible_delay_pct | pass | 0.0 | fail > 1, warn > 0
+2026-12-09 | fact | lake_row_diff_pct | pass | 0.0 | fail > 0.1, warn > 0
+2026-12-09 | fact | measured_arrival_pct | pass | 99.075 | warn < 85
+2026-12-09 | fact | missing_stops | pass | 0.0 | warn > 0
+2026-12-09 | fact | null_key_rows | pass | 0.0 | fail > 0
+2026-12-09 | fact | staging_rows | pass | 4965.0 | fail < 1000
+2026-12-09 | fact | unparseable_timestamp_pct | pass | 0.0 | fail > 2, warn > 0.5
+2026-12-09 | fact | wrong_operating_day | pass | 0.0 | fail > 0
+2026-12-09 | mart | fact_without_dim_line | pass | 0.0 | fail > 0
+2026-12-09 | mart | mart_invalid_rows | pass | 0.0 | fail > 0
+2026-12-09 | mart | mart_vs_fact_trip_diff | pass | 0.0 | fail if != 0
+
+## Punctuality per day
+betriebstag | on_time_pct | cancelled
+2026-12-07 | 93.9 | 98
+2026-12-08 | 93.6 | 137
+2026-12-09 | 84.3 | 77
+
+## Use case: least punctual lines at Luzern, 07:00-08:59
+linien_text | betreiber_abk | arrivals | on_time_pct
+IR75 | SBB | 6 | 66.7
+S3 | SBB | 12 | 75.0
+IR27 | SBB | 6 | 83.3
+RE7 | BLS-bls | 6 | 83.3
+IRLEX | ZB | 6 | 83.3

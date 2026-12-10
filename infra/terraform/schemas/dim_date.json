@@ -1,0 +1,9 @@
+[
+  {"name": "date", "type": "DATE", "mode": "REQUIRED", "description": "Calendar day (key)"},
+  {"name": "weekday", "type": "STRING", "mode": "REQUIRED", "description": "Monday ... Sunday"},
+  {"name": "is_weekend", "type": "BOOL", "mode": "REQUIRED", "description": "Saturday or Sunday"},
+  {"name": "iso_year", "type": "INT64", "mode": "REQUIRED", "description": "Year that iso_week belongs to"},
+  {"name": "iso_week", "type": "INT64", "mode": "REQUIRED", "description": "ISO week 1..53"},
+  {"name": "month", "type": "INT64", "mode": "REQUIRED", "description": "1..12"},
+  {"name": "year", "type": "INT64", "mode": "REQUIRED", "description": "Calendar year"}
+]

@@ -1,0 +1,10 @@
+$ GCS_BUCKET=<non-existing bucket> python ingest_to_gcs.py --date 2026-12-09
+    raise common.InvalidResponse(
+google.resumable_media.common.InvalidResponse: ('Request failed with status code', 404, 'Expected one of', <HTTPStatus.OK: 200>, <HTTPStatus.CREATED: 201>)
+exit code 1 (Airflow treats this as a failed attempt; ingest_to_gcs has retries=3)
+
+$ same command with the correct bucket
+2026-12-10 13:30:03,902 [INFO] gs://deng-sbb-sbb-raw/raw/ist-daten/operating_day=2026-12-09/2026-12-09_istdaten.csv unchanged (MD5 7e9d82e17f5724a73b36a05b8f59bdaf), skipping
+
+$ a day without a file in the lake: the SQL stops before deleting anything
+google.api_core.exceptions.BadRequest: 400 Query error: No rows for this day and our stops: file missing in the lake, or dim_stop empty at [43:1]

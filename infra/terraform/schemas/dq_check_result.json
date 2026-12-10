@@ -1,0 +1,10 @@
+[
+  {"name": "betriebstag", "type": "DATE", "mode": "REQUIRED", "description": "Operating day checked (partition column)"},
+  {"name": "layer", "type": "STRING", "mode": "REQUIRED", "description": "fact or mart"},
+  {"name": "check_name", "type": "STRING", "mode": "REQUIRED", "description": "Name of the check"},
+  {"name": "value", "type": "FLOAT64", "mode": "NULLABLE", "description": "Measured value, NULL if skipped"},
+  {"name": "status", "type": "STRING", "mode": "REQUIRED", "description": "pass, warn, fail or skip"},
+  {"name": "rule", "type": "STRING", "mode": "REQUIRED", "description": "Thresholds"},
+  {"name": "description", "type": "STRING", "mode": "REQUIRED", "description": "What is checked"},
+  {"name": "checked_at", "type": "DATETIME", "mode": "REQUIRED", "description": "Swiss local time"}
+]

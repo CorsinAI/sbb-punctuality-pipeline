@@ -1,0 +1,21 @@
+[
+  {"name": "betriebstag", "type": "DATE", "mode": "REQUIRED", "description": "Operating day (partition column, from the folder in the lake)"},
+  {"name": "betriebstag_text", "type": "STRING", "mode": "NULLABLE", "description": "BETRIEBSTAG inside the file, for checks"},
+  {"name": "fahrt_bezeichner", "type": "STRING", "mode": "NULLABLE", "description": "Journey ID"},
+  {"name": "betreiber_abk", "type": "STRING", "mode": "NULLABLE", "description": "Operator abbreviation"},
+  {"name": "produkt_id", "type": "STRING", "mode": "NULLABLE", "description": "Transport mode"},
+  {"name": "linien_text", "type": "STRING", "mode": "NULLABLE", "description": "Line"},
+  {"name": "bpuic", "type": "STRING", "mode": "REQUIRED", "description": "Original BPUIC value"},
+  {"name": "stop_id", "type": "INT64", "mode": "REQUIRED", "description": "Normalised 7-digit stop ID (cluster column)"},
+  {"name": "haltestellen_name", "type": "STRING", "mode": "NULLABLE", "description": "Stop name"},
+  {"name": "ankunftszeit", "type": "STRING", "mode": "NULLABLE", "description": "As in the source, untyped"},
+  {"name": "an_prognose", "type": "STRING", "mode": "NULLABLE", "description": "As in the source, untyped"},
+  {"name": "an_prognose_status", "type": "STRING", "mode": "NULLABLE", "description": "As in the source, untyped"},
+  {"name": "abfahrtszeit", "type": "STRING", "mode": "NULLABLE", "description": "As in the source, untyped"},
+  {"name": "ab_prognose", "type": "STRING", "mode": "NULLABLE", "description": "As in the source, untyped"},
+  {"name": "ab_prognose_status", "type": "STRING", "mode": "NULLABLE", "description": "As in the source, untyped"},
+  {"name": "faellt_aus_tf", "type": "STRING", "mode": "NULLABLE", "description": "As in the source, untyped"},
+  {"name": "zusatzfahrt_tf", "type": "STRING", "mode": "NULLABLE", "description": "As in the source, untyped"},
+  {"name": "durchfahrt_tf", "type": "STRING", "mode": "NULLABLE", "description": "As in the source, untyped"},
+  {"name": "loaded_at", "type": "DATETIME", "mode": "NULLABLE", "description": "Load time, Swiss local time"}
+]

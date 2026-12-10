@@ -1,0 +1,35 @@
+$ airflow dags backfill --start-date 2026-12-07T06:00:00+01:00 --end-date 2026-12-09T06:00:00+01:00 cloud_daily
+[2026-12-10T13:28:53.354+0000] {backfill_job_runner.py:464} INFO - [backfill progress] | finished run 3 of 3 | tasks waiting: 0 | succeeded: 27 | running: 0 | failed: 0 | skipped: 0 | deadlocked: 0 | not ready: 0
+
+Task instances (duration in seconds):
+               run_id                |    task_id     |  state  | try_number | seconds 
+-------------------------------------+----------------+---------+------------+---------
+ backfill__2026-12-07T06:00:00+01:00 | gcp_enabled    | success |          1 |       0
+ backfill__2026-12-07T06:00:00+01:00 | ingest_to_gcs  | success |          1 |     399
+ backfill__2026-12-07T06:00:00+01:00 | bq_dims_static | success |          1 |      10
+ backfill__2026-12-07T06:00:00+01:00 | bq_stage       | success |          1 |      17
+ backfill__2026-12-07T06:00:00+01:00 | bq_fact        | success |          1 |       9
+ backfill__2026-12-07T06:00:00+01:00 | dq_fact        | success |          1 |      18
+ backfill__2026-12-07T06:00:00+01:00 | bq_dim_line    | success |          1 |       4
+ backfill__2026-12-07T06:00:00+01:00 | bq_mart        | success |          1 |       8
+ backfill__2026-12-07T06:00:00+01:00 | dq_mart        | success |          1 |       7
+ backfill__2026-12-08T05:00:00+00:00 | gcp_enabled    | success |          1 |       0
+ backfill__2026-12-08T05:00:00+00:00 | ingest_to_gcs  | success |          1 |     193
+ backfill__2026-12-08T05:00:00+00:00 | bq_dims_static | success |          1 |      13
+ backfill__2026-12-08T05:00:00+00:00 | bq_stage       | success |          1 |      13
+ backfill__2026-12-08T05:00:00+00:00 | bq_fact        | success |          1 |      11
+ backfill__2026-12-08T05:00:00+00:00 | dq_fact        | success |          1 |      14
+ backfill__2026-12-08T05:00:00+00:00 | bq_dim_line    | success |          1 |       4
+ backfill__2026-12-08T05:00:00+00:00 | bq_mart        | success |          1 |       8
+ backfill__2026-12-08T05:00:00+00:00 | dq_mart        | success |          1 |      10
+ backfill__2026-12-09T05:00:00+00:00 | gcp_enabled    | success |          1 |       0
+ backfill__2026-12-09T05:00:00+00:00 | ingest_to_gcs  | success |          1 |       3
+ backfill__2026-12-09T05:00:00+00:00 | bq_dims_static | success |          1 |      11
+ backfill__2026-12-09T05:00:00+00:00 | bq_stage       | success |          1 |      17
+ backfill__2026-12-09T05:00:00+00:00 | bq_fact        | success |          1 |       8
+ backfill__2026-12-09T05:00:00+00:00 | dq_fact        | success |          1 |      10
+ backfill__2026-12-09T05:00:00+00:00 | bq_dim_line    | success |          1 |       7
+ backfill__2026-12-09T05:00:00+00:00 | bq_mart        | success |          1 |       8
+ backfill__2026-12-09T05:00:00+00:00 | dq_mart        | success |          1 |       7
+(27 rows)
+

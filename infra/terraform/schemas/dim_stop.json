@@ -1,0 +1,5 @@
+[
+  {"name": "stop_id", "type": "INT64", "mode": "REQUIRED", "description": "7-digit stop ID (key)"},
+  {"name": "stop_name", "type": "STRING", "mode": "REQUIRED", "description": "Stop name"},
+  {"name": "corridor", "type": "STRING", "mode": "NULLABLE", "description": "Route corridor, e.g. olten-luzern"}
+]

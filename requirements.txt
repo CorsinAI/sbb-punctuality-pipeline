@@ -1,3 +1,7 @@
 requests>=2.31,<3
 psycopg2-binary>=2.9,<3
 pandas>=2.1,<3
+# Cloud path. Ranges include the versions already in the Airflow 2.10.4 image, so
+# pip does not upgrade protobuf & co. underneath Airflow.
+google-cloud-storage>=2.18,<3
+google-cloud-bigquery>=3.20,<4
