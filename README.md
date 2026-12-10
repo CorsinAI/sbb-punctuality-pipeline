@@ -1,381 +1,346 @@
-# On Time? — Swiss Public Transport Punctuality Pipeline
+# On Time? Swiss Public Transport Punctuality Pipeline
 
-**Team [On Time]** — [], []
-Module: 
+**Team 13 "On Time"**: Corsin Hidber, Sven Rudbog
+Module: Data Engineering (DENG), HS26, HSLU
 
-## Overview
-
-"On Time?" is a batch data pipeline that turns Switzerland's public-transport
-"Ist-Daten" (actual arrival/departure data) into curated tables an analyst can
-query to answer punctuality questions for commuters in Central Switzerland.
+A daily batch pipeline that turns Switzerland's public "Ist-Daten" (actual arrival and
+departure times) into tables that show how punctual trains in Central Switzerland are.
 
 ## Problem and user
 
-Commuters travelling into Lucerne (e.g. from Sursee, Zug, or Olten) want to
-know which connections are actually reliable, not just which ones are
-scheduled fastest. The direct user of this data product is an **analyst**
-who queries curated tables and answers questions such as:
+Commuters to Lucerne (from Sursee, Zug or Olten) can see today's delays, but not which
+connections are reliable over time. The direct user is an **analyst** who queries the
+final tables to answer:
 
-- Which departure time gives the most reliable connection on a given route?
-- At which stops and hours do delays and cancellations cluster?
-- How is punctuality trending over time?
+1. Which lines are most and least punctual at a stop?
+2. Which hour of the day is the most reliable for a route?
+3. At which stops and hours do delays and cancellations cluster?
+4. How does punctuality change over time?
 
-See [docs/use_case.md](docs/use_case.md) for the full problem statement.
+More in [docs/use_case.md](docs/use_case.md).
 
 ## Data source
 
-We use the **Ist-Daten v2** feed published by
-[opentransportdata.swiss](https://opentransportdata.swiss). One CSV per
-operating day, semicolon-delimited, UTF-8 encoded. ~620 MB / millions of rows
-per day covering all Swiss public transport. We filter to 25 Central
-Switzerland stops during ingestion.
+**Ist-Daten v2** from [opentransportdata.swiss](https://opentransportdata.swiss): one CSV
+per operating day, ~650 MB and ~2.5 million rows for the whole country. We keep 25 stops
+in Central Switzerland, ~5,000 rows per day. Details: [docs/data_source.md](docs/data_source.md).
 
-- Daily files: discovered via the CKAN API at `data.opentransportdata.swiss`
-- Historical backfill: monthly ZIP archives at `archive.opentransportdata.swiss`
-  (not yet implemented)
-- Licence: [opentransportdata.swiss terms of use](https://opentransportdata.swiss/en/terms-of-use/)
+## Architecture
 
-See [docs/data_source.md](docs/data_source.md) for full schema and details.
+There are two pipelines. Both run daily at 06:00 (Europe/Zurich) in Apache Airflow and
+process the **previous day**.
 
-## Architecture v0.2
-
-The pipeline runs as a daily batch in Docker Compose:
-
-```
-CKAN API → Download CSV → Validate → Quarantine bad lines → Filter by stop list
-  → COPY to staging
-  → Transform to fact_stop_event (parse timestamps, compute delays)
-  → DQ checks on staging + fact (a failure stops the run here)
-  → Aggregate to mart_punctuality (stop × line × hour × day)
-  → DQ checks on the mart
-  → (optional, GCP) raw CSV → GCS bucket, fact + mart → BigQuery
-```
-
-Orchestrated by **Apache Airflow** (LocalExecutor), scheduled at **06:00
-Europe/Zurich** daily, processing the **previous day's** data.
-
-See [docs/architecture.md](docs/architecture.md) for the diagram, table
-grains, and design decisions.
-
-### Operating-day mapping
-
-The daily run at 06:00 on day D processes day **D-1**. In Airflow terms, the
-`data_interval_start` is D-1, which is the operating day whose file was
-published at ~05:10 on day D. This means:
-
-- A run on 2026-10-20 at 06:00 processes the file for 2026-10-19.
-- A backfill for `--start-date 2026-10-18 --end-date 2026-10-19` processes
-  both 2026-10-18 and 2026-10-19.
-
-### Table grains
-
-| Table | Grain | Description |
+| DAG | Purpose | Path |
 |---|---|---|
-| `staging.raw_stop_event` | `(betriebstag, fahrt_bezeichner, stop_id)` | Raw filtered data, text types |
-| `public.fact_stop_event` | `(betriebstag, fahrt_bezeichner, stop_id)` | Cleaned, typed, with delay columns |
-| `public.mart_punctuality` | `(betriebstag, stop_id, linien_text, hour_of_day)` | Pre-aggregated for analyst queries |
-| `staging.ingest_run_log` | `(betriebstag)` | File lines, quarantined bad lines and loaded rows per ingestion |
-| `public.dq_check_result` | `(betriebstag, check_name)` | Result of every data-quality check |
+| **`cloud_daily`** | **production** | source → Google Cloud Storage → BigQuery |
+| `ingest_daily` | local development, no cloud account needed | source → local file → PostgreSQL |
 
-### Data quality
+```mermaid
+flowchart LR
+    SRC[opentransportdata.swiss<br/>daily CSV] -- stream --> LAKE[(GCS data lake<br/>raw CSV)]
+    LAKE -- external table --> STG[(stg_stop_event)]
+    STG --> FACT[(fact_stop_event)]
+    FACT --> DQF{{quality checks}}
+    DQF --> MART[(mart_punctuality)]
+    MART --> DQM{{quality checks}}
+    MART --> U[Analyst: SQL]
+    DIM[(dim_stop, dim_line, dim_date)] --- FACT
+```
 
-Two DAG tasks run SQL checks (`src/dq/run_checks.py`) for each operating day:
+The CSV is streamed directly from the source into the data lake; nothing is stored on the
+local disk. All transformations are SQL in BigQuery. If a check fails on the fact table,
+the run stops and the mart keeps its previous content.
 
-- `dq_fact` (after `transform_fact`, before `transform_mart`): bad-line share,
-  volume vs. the previous 7 days, missing stops, duplicates, invalid timestamps
-  and delays, staging/fact consistency.
-- `dq_mart` (after `transform_mart`): mart totals match the fact table, value
-  ranges, freshness.
+Diagrams, reasons for each decision and how the design evolved:
+[docs/architecture.md](docs/architecture.md).
 
-Each check returns `pass`, `warn`, `fail` or `skip`. A `fail` fails the
-Airflow run; because `dq_fact` runs before the mart, bad data does not reach
-the mart or Grafana. CSV lines with a wrong field count are not loaded but
-saved to `data/quarantine/<date>_bad_lines.csv`. Details and thresholds:
-[docs/architecture.md](docs/architecture.md#data-quality).
+### BigQuery tables
 
-## Prerequisites
+| Table | Role | One row = |
+|---|---|---|
+| `raw_ist_daten_ext` | external table over the lake | one line of a source CSV |
+| `ref_stops_ext` | external table over the stop list | one stop |
+| `stg_stop_event` | staging | one journey × stop × operating day, values as text |
+| `fact_stop_event` | **fact** | one journey × stop × operating day, with delays |
+| `dim_stop` | **dimension** | one stop |
+| `dim_line` | **dimension** | one operator + product + line |
+| `dim_date` | **dimension** | one calendar day |
+| `mart_punctuality` | aggregate | one stop × line × hour × operating day |
+| `dq_check_result` | quality log | one check × operating day |
 
-- **Docker** and **Docker Compose** (v2)
-- Docker Desktop: allocate at least **4 GB RAM** (Settings → Resources)
-- A free **CKAN API token** from [opentransportdata.swiss](https://opentransportdata.swiss)
+"On time" means less than 3 minutes late on arrival (SBB definition), counted only for
+measured times.
 
 ## Setup
 
+You need:
+
+- **Docker** with Compose v2 and at least 4 GB of memory for Docker
+- a free **API token** from [opentransportdata.swiss](https://opentransportdata.swiss)
+- for the cloud path: your own **Google Cloud project with billing** (the free trial
+  works), the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and
+  [Terraform](https://developer.hashicorp.com/terraform/install) 1.5 or newer
+
+### 1. Get the code and create `.env`
+
 ```bash
-# 1. Clone the repo
-git clone <repo-url>
+git clone https://github.com/CorsinAI/sbb-punctuality-pipeline.git
 cd sbb-punctuality-pipeline
-
-# 2. Create .env from the example and fill in your CKAN token
 cp .env.example .env
-# Edit .env: set CKAN_API_TOKEN=<your-token>
-
-# 3. Start all services
-docker compose up -d --build
-
-# 4. Wait for Airflow to initialise (~30-60s), then open the UI
-#    Airflow: http://localhost:8080  (admin / admin)
-#    Grafana: http://localhost:3000  (admin / admin, Postgres datasource preconfigured)
 ```
 
-If a host port is already in use, override it in `.env` with
-`POSTGRES_HOST_PORT`, `AIRFLOW_HOST_PORT` or `GRAFANA_HOST_PORT`.
+Set `CKAN_API_TOKEN` in `.env`. To try only the local pipeline, skip to step 3.
 
-## Cloud setup (GCP, Terraform)
-
-The cloud resources (GCS bucket for raw files, BigQuery dataset with
-partitioned and clustered tables, service account for Airflow) are defined in
-[infra/terraform/](infra/terraform/). The local stack above runs without them.
-
-Requirements: a GCP project with billing enabled (the free trial works),
-[Terraform](https://developer.hashicorp.com/terraform/install) ≥ 1.5 and the
-[gcloud CLI](https://cloud.google.com/sdk/docs/install).
+### 2. Create the cloud resources
 
 ```bash
-# 1. Log in (Terraform uses these application-default credentials)
 gcloud auth login
 gcloud auth application-default login
 
-# 2. Configure and create the resources
 cd infra/terraform
-cp terraform.tfvars.example terraform.tfvars   # set project_id
+cp terraform.tfvars.example terraform.tfvars    # set project_id
 terraform init
-terraform plan
-terraform apply
-
-# 3. Create a key for the pipeline service account (secrets/ is git-ignored).
-#    Not done in Terraform: the key would end up in plain text in the state.
-gcloud iam service-accounts keys create ../../secrets/gcp-key.json \
-  --iam-account="$(terraform output -raw pipeline_service_account)"
-terraform output   # values for step 4
-```
-
-```bash
-# 4. Switch on the cloud tasks: in .env (repo root) set
-#      GCP_ENABLED=true
-#      GCP_PROJECT_ID=<project_id>
-#      GCS_BUCKET=<bucket_name from terraform output>
-#      BQ_DATASET=sbb_punctuality
-#    then recreate the Airflow containers so they pick up the new values:
+terraform apply                                 # expected: 20 to add, 0 to change, 0 to destroy
+terraform output
 cd ../..
-docker compose up -d
 ```
 
-With `GCP_ENABLED=false` (the default) the tasks `upload_raw_gcs` and
-`load_bigquery` show as *skipped* and the pipeline runs locally as before.
-
-Verify in BigQuery that both tables are partitioned by `betriebstag` and
-clustered by `stop_id, linien_text`:
+Create the key that Airflow uses (`secrets/` is ignored by git). Take the account name
+from the output `pipeline_service_account`:
 
 ```bash
-bq show --format=prettyjson <project_id>:sbb_punctuality.fact_stop_event \
-  | grep -A4 -E '"timePartitioning"|"clustering"'
+gcloud iam service-accounts keys create secrets/gcp-key.json --iam-account=<pipeline_service_account>
 ```
 
-After a DAG run with the cloud path enabled, check the loaded day and the raw
-file (replace the date):
+Then set in `.env`:
+
+```
+GCP_ENABLED=true
+GCP_PROJECT_ID=<your project id>
+GCS_BUCKET=<output bucket_name>
+BQ_DATASET=sbb_punctuality
+```
+
+### 3. Start the services
 
 ```bash
-bq query --use_legacy_sql=false \
-  'SELECT betriebstag, COUNT(*) AS rows FROM sbb_punctuality.fact_stop_event
-   WHERE betriebstag = "2026-12-07" GROUP BY betriebstag'
-gcloud storage ls "gs://<bucket_name>/raw/ist-daten/betriebstag=2026-12-07/"
+docker compose up -d --build
 ```
 
-To remove everything again: set `allow_destroy = true` in `terraform.tfvars`,
-run `terraform apply`, then `terraform destroy`.
+After about a minute:
 
-## Execution
+| Service | Address | Login |
+|---|---|---|
+| Airflow | http://localhost:8080 | admin / admin |
+| Grafana (local path only) | http://localhost:3000 | admin / admin |
 
-### Run for a specific operating day
+If a port is taken, set `AIRFLOW_HOST_PORT`, `GRAFANA_HOST_PORT` or `POSTGRES_HOST_PORT`
+in `.env`.
 
-To process a specific operating day (e.g. 2026-10-23), use `airflow dags test`
-with the scheduled run time of the *following* day (06:00 Europe/Zurich). A
-manual run processes the interval that ends at that time, i.e. the previous day:
+## Run the cloud pipeline
+
+The source offers only the last ~7 weeks, so replace the example dates if necessary.
+Use `+01:00` in winter and `+02:00` in summer.
+
+**One day.** Pass 06:00 of the *following* day. This processes 9 December and takes 3 to 8
+minutes, mostly for the transfer:
 
 ```bash
-# Process operating day 2026-10-23
-docker compose exec airflow-scheduler \
-  airflow dags test ingest_daily 2026-10-24T06:00:00+02:00
+docker compose exec airflow-scheduler airflow dags test cloud_daily 2026-12-10T06:00:00+01:00
 ```
 
-Always pass the full time `T06:00:00+02:00` (`+01:00` in winter time). A bare
-date such as `2026-10-24` is not aligned with the schedule, and Airflow then
-falls back one more interval (it would process 2026-10-22).
-
-### Backfill a date range
-
-To process operating days 2026-10-18 and 2026-10-19:
+**Several days.** A backfill processes the day of its *own* date, end included. This
+processes 7, 8 and 9 December:
 
 ```bash
-docker compose exec airflow-scheduler \
-  airflow dags backfill \
-    --start-date 2026-10-18T06:00:00+02:00 \
-    --end-date 2026-10-19T06:00:00+02:00 \
-    ingest_daily
+docker compose exec airflow-scheduler airflow dags backfill --start-date 2026-12-07T06:00:00+01:00 --end-date 2026-12-09T06:00:00+01:00 cloud_daily
 ```
 
-Unlike `dags test`, the backfill creates regular scheduled runs: one per day
-in `[start_date, end_date]` (both inclusive), and each run processes the day of
-its own logical date (`data_interval_start`). Add `--dry-run` to list the runs
-without executing them.
+**Every day.** Switch `cloud_daily` on in the Airflow UI. It immediately processes
+yesterday, then runs daily at 06:00.
 
-## Verification
+Every run replaces its day completely, so any day can be run again safely.
 
-Connect to PostgreSQL to run these queries:
+## Verify the cloud pipeline
+
+Run the queries in the [BigQuery console](https://console.cloud.google.com/bigquery). The
+expected values are for 7 to 9 December 2026; our own output is in
+[docs/evidence/](docs/evidence/).
+
+**1. The raw files are in the lake.** Expected: one CSV per day, plus `header_only.csv`,
+which has no data and only lets Terraform create the external table.
 
 ```bash
-docker compose exec postgres psql -U sbb -d sbb_punctionality
+gcloud storage ls "gs://<bucket_name>/raw/ist-daten/**"
 ```
 
-### 1. Row count per operating day
+**2. Rows per day.** Expected: 4976, 5009 and 4965.
 
 ```sql
-SELECT betriebstag, COUNT(*) AS rows
-FROM public.fact_stop_event
+SELECT betriebstag, COUNT(*) AS n
+FROM sbb_punctuality.fact_stop_event
+WHERE betriebstag BETWEEN '2026-12-07' AND '2026-12-09'
 GROUP BY betriebstag
 ORDER BY betriebstag;
 ```
 
-### 2. Duplicate check on fact grain (must return 0 rows)
+**3. No duplicates.** Expected: no rows.
 
 ```sql
-SELECT betriebstag, fahrt_bezeichner, stop_id, COUNT(*)
-FROM public.fact_stop_event
+SELECT betriebstag, fahrt_bezeichner, stop_id, COUNT(*) AS n
+FROM sbb_punctuality.fact_stop_event
+WHERE betriebstag BETWEEN '2026-12-07' AND '2026-12-09'
 GROUP BY betriebstag, fahrt_bezeichner, stop_id
-HAVING COUNT(*) > 1
-LIMIT 10;
+HAVING COUNT(*) > 1;
 ```
 
-### 3. Data-quality results for the latest day
+**4. Quality checks.** Expected: one row, `fact_rows_vs_median_pct` with status `skip`. It
+compares with earlier days, and the first loaded day has none.
 
 ```sql
-SELECT layer, check_name, status, value, rule
-FROM public.dq_check_result
-WHERE betriebstag = (SELECT MAX(betriebstag) FROM public.dq_check_result)
-ORDER BY layer, check_name;
+SELECT betriebstag, check_name, status, value, rule
+FROM sbb_punctuality.dq_check_result
+WHERE betriebstag BETWEEN '2026-12-07' AND '2026-12-09'
+  AND status != 'pass';
 ```
 
-All checks should be `pass` (a `warn` on `freshness_days` is expected when the
-newest loaded day is older than 2 days). To rerun the checks for one day
-without re-ingesting:
+**5. Safe rerun.** Run one day again and repeat queries 2 and 3. Expected: the same results.
 
-```bash
-docker compose exec airflow-scheduler \
-  python /opt/airflow/src/dq/run_checks.py --date 2026-10-23 --layer fact
-```
+## Example questions
 
-### 4. Ingestion log (bad lines per file)
-
-```sql
-SELECT betriebstag, file_rows, bad_lines, malformed_rows, loaded_rows, quarantine_path
-FROM staging.ingest_run_log
-ORDER BY betriebstag;
-```
-
-### 5. Sample from the mart
+**Which lines are least punctual at Luzern between 07:00 and 09:00?** Expected first row:
+IR75 with 66.7 %.
 
 ```sql
 SELECT
-    betriebstag,
-    haltestellen_name,
-    linien_text,
-    hour_of_day,
-    total_trips,
-    on_time_pct,
-    avg_delay_seconds,
-    cancelled_trips
-FROM public.mart_punctuality
-WHERE haltestellen_name ILIKE '%Luzern%'
-  AND hour_of_day BETWEEN 7 AND 9
-ORDER BY betriebstag, linien_text, hour_of_day
-LIMIT 20;
+  linien_text,
+  SUM(trips_with_delay) AS arrivals,
+  ROUND(100 * SUM(on_time_trips) / SUM(trips_with_delay), 1) AS on_time_pct
+FROM sbb_punctuality.mart_punctuality
+WHERE betriebstag BETWEEN '2026-12-07' AND '2026-12-09'
+  AND stop_id = 8505000
+  AND hour_of_day IN (7, 8)
+GROUP BY line_key, linien_text
+HAVING arrivals >= 5
+ORDER BY on_time_pct
+LIMIT 5;
 ```
 
-### Unit tests
+**On which corridor and at which hour do cancellations cluster?**
 
-The tests need no Docker, database or network (Python ≥ 3.11):
+```sql
+SELECT s.corridor, m.hour_of_day, SUM(m.cancelled_trips) AS cancelled
+FROM sbb_punctuality.mart_punctuality AS m
+JOIN sbb_punctuality.dim_stop AS s USING (stop_id)
+WHERE m.betriebstag BETWEEN '2026-12-07' AND '2026-12-09'
+GROUP BY s.corridor, m.hour_of_day
+ORDER BY cancelled DESC
+LIMIT 5;
+```
+
+**How does punctuality change from day to day?** Expected: 93.9, 93.6 and 84.3 %.
+
+```sql
+SELECT m.betriebstag, d.weekday,
+  ROUND(100 * SUM(m.on_time_trips) / SUM(m.trips_with_delay), 1) AS on_time_pct
+FROM sbb_punctuality.mart_punctuality AS m
+JOIN sbb_punctuality.dim_date AS d ON d.date = m.betriebstag
+WHERE m.betriebstag BETWEEN '2026-12-07' AND '2026-12-09'
+GROUP BY m.betriebstag, d.weekday
+ORDER BY m.betriebstag;
+```
+
+Combine percentages as `SUM(on_time_trips) / SUM(trips_with_delay)`, as above. An average
+of `on_time_pct` would give a line with one train the same weight as a line with twenty.
+
+## Local pipeline (PostgreSQL)
+
+This needs only steps 1 and 3 of the setup. It keeps the raw CSV in `data/raw/` (~650 MB
+per day).
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+# one day: pass 06:00 of the following day (processes 9 December)
+docker compose exec airflow-scheduler airflow dags test ingest_daily 2026-12-10T06:00:00+01:00
+
+# check the result
+docker compose exec postgres psql -U sbb -d sbb_punctionality -c "SELECT betriebstag, COUNT(*) FROM fact_stop_event GROUP BY 1 ORDER BY 1"
+docker compose exec postgres psql -U sbb -d sbb_punctionality -c "SELECT check_name, status, value FROM dq_check_result WHERE betriebstag = '2026-12-09'"
+```
+
+Expected for 9 December: 4965 rows, the same as in BigQuery, and no check with status
+`fail`. Lines with a wrong number of fields are saved to `data/quarantine/`.
+
+## Unit tests
+
+They need no Docker, cloud account or network (Python 3.11 or newer):
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 python -m pytest tests
 ```
 
-They cover BPUIC normalisation, header validation, the bad-line quarantine
-(including that its line numbers make pandas skip exactly the bad lines), the
-DQ threshold logic and check catalogue, and the GCP export helpers (including
-that every BigQuery column exists in the Postgres table it is loaded from).
+They cover the ingestion (local and cloud, including failed downloads and changed
+headers), the quality-check logic, and that the BigQuery SQL fits the Terraform schemas.
 
-## Repo structure
+## If something goes wrong
 
-```
-.
-├── README.md
-├── docker-compose.yml          # PostgreSQL + Airflow (webserver, scheduler)
-├── Dockerfile                  # Airflow image with Python dependencies
-├── requirements.txt
-├── requirements-dev.txt        # + pytest, for the unit tests
-├── .env.example                # Environment variable template
-├── dags/
-│   └── ingest_daily.py         # Airflow DAG: download → staging → fact → DQ → mart → DQ
-├── src/
-│   ├── ingestion/
-│   │   └── ingest.py           # Batch ingestion script (CKAN discovery, download,
-│   │                           #   bad-line quarantine, BPUIC normalisation, COPY load)
-│   ├── dq/
-│   │   └── run_checks.py       # Data-quality checks (fact and mart layer)
-│   └── cloud/
-│       └── gcp_export.py       # Raw file → GCS, fact/mart → BigQuery (if GCP_ENABLED)
-├── sql/
-│   ├── init_db.sql             # DDL: creates databases, schemas, tables
-│   ├── dq_schema.sql           # DDL: ingest_run_log, dq_check_result (idempotent)
-│   ├── transform_fact.sql      # staging → fact_stop_event
-│   └── transform_mart.sql      # fact → mart_punctuality
-├── seeds/
-│   └── stops_central_ch.csv    # 25 Central Switzerland stops (stop_id, name, corridor)
-├── docs/
-│   ├── use_case.md
-│   ├── data_source.md
-│   ├── architecture.md         # Architecture v0.2 diagram + decisions
-│   └── backlog.md
-├── data/                       # Local landing zone (git-ignored)
-│   ├── raw/                    # Downloaded CSV files
-│   └── quarantine/             # CSV lines with a wrong field count, per day
-├── secrets/                    # gcp-key.json goes here (git-ignored, mounted read-only)
-├── infra/
-│   └── terraform/              # GCS bucket, BigQuery dataset + tables, service account
-│       └── schemas/            # BigQuery table schemas (JSON)
-└── tests/                      # pytest unit tests (ingestion, DQ, GCP export)
+| Symptom | Reason and fix |
+|---|---|
+| `Date … not found in CKAN window` | The day is older than ~7 weeks or not published yet (published at ~05:10 the next day). |
+| All `cloud_daily` tasks are skipped | `GCP_ENABLED` is not `true`. Change `.env`, then run `docker compose up -d`. |
+| `airflow-init` fails with `Permission denied: /opt/airflow/logs/…` | `AIRFLOW_UID` does not match an existing log volume. Set it to the value used before (default `50000`). |
+| A `dq_…` task is red | A quality check failed. Its name and value are in the task log and in `dq_check_result`. |
+
+## Remove the cloud resources
+
+This deletes all loaded data. Set `allow_destroy = true` in `terraform.tfvars`, then:
+
+```bash
+cd infra/terraform
+terraform apply
+terraform destroy
 ```
 
 ## Known limitations
 
-- **CKAN rolling window**: only the last ~7 weeks of daily files are available
-  via the CKAN API. Older dates require the monthly ZIP archive at
-  `archive.opentransportdata.swiss`, which is not yet implemented.
-- **Raw file size**: each daily CSV is ~600-700 MB on disk. A 3-day backfill
-  needs ~2 GB of free disk space in `data/raw/`.
-- **Malformed rows**: the 2026-10-12 file has broken rows (missing line
-  breaks). These lines are quarantined and not loaded; if they exceed 0.1 % of
-  the file, the `dq_fact` check `bad_line_pct` fails the run. Do not use this
-  date for initial testing.
-- **No archive backfill yet**: the ingestion script only supports dates in the
-  CKAN rolling window. Monthly archive support is planned for the final
-  milestone.
-- **Dimensions denormalised**: stop and line attributes are stored directly in
-  the fact table. Separate dim_stop / dim_line tables are deferred to the
-  final milestone.
-- **Single-node only**: Airflow runs with LocalExecutor (no distributed
-  workers). Sufficient for our volume after filtering (~5k rows/day).
+- Only days within the source's ~7-week window can be loaded. The monthly archive back to
+  2016 is not implemented.
+- Each daily cloud run reads the full CSV twice (~1.3 GB in BigQuery), because a CSV
+  external table cannot skip rows or columns. Converting it to Parquet would reduce this.
+- Above 1000 lines with a wrong number of fields, the cloud run fails on purpose.
+- Times are Swiss local time without a time zone. A journey that crosses the clock change
+  can show a delay that is one hour off.
+- Grafana is connected to PostgreSQL only, not to BigQuery.
+- Airflow runs on one machine and uses a service-account key file. In a real production
+  setup, Workload Identity would be safer.
 
-## Team and roles
+## Repository
 
-| Person   | Leads                          |
-|----------|---------------------------------|
-| [Name 1] | Ingestion, orchestration        |
-| [Name 2] | Storage, data modelling         |
+```
+dags/               cloud_daily.py (production), ingest_daily.py (local)
+src/cloud/          stream to GCS, run BigQuery SQL, BigQuery quality checks
+src/ingestion/      local ingestion; also finds the download address for the cloud path
+src/dq/             PostgreSQL quality checks
+sql/bigquery/       cloud transformations, in the order they run
+sql/                PostgreSQL tables and transformations
+infra/terraform/    bucket, BigQuery tables, service account
+seeds/              list of the 25 stops
+grafana/            Grafana connection to PostgreSQL
+tests/              unit tests
+docs/               use case, data source, architecture, backlog, evidence
+```
 
-## Licence
+## Team
 
-Data: [opentransportdata.swiss terms of use](https://opentransportdata.swiss/en/terms-of-use/)
+| Person | Focus |
+|---|---|
+| Corsin Hidber | Docker setup, Airflow, local ingestion, cloud pipeline (GCS and BigQuery) |
+| Sven Rudbog | Terraform base, data quality, data model and measurement rules, documentation |
+
+## Licence and source
+
+Data source: **[opentransportdata.swiss](https://opentransportdata.swiss)**
+([terms of use](https://opentransportdata.swiss/en/terms-of-use/)). The punctuality figures
+are our own analysis of this data.

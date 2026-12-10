@@ -1,6 +1,31 @@
-# Architecture v0.2
+# Architecture v1.0 (final)
 
-## Changes since v0.1
+There are two pipelines: **`cloud_daily`** (production, source → GCS → BigQuery) and
+**`ingest_daily`** (local development, source → PostgreSQL). The local one is the midterm
+version and still works without a cloud account.
+
+## Evolution
+
+| | v0.1 (pitch) | v0.2 (midterm) | v1.0 (final) |
+|---|---|---|---|
+| Source | Ist-Daten v1 | v2, found through the CKAN API | unchanged |
+| Landing | local folder, then GCS (planned) | local folder | streamed directly to GCS |
+| Transformation | PostgreSQL, later BigQuery (planned) | SQL in PostgreSQL | SQL in BigQuery, reading from the lake |
+| Model | fact, `dim_stop`, `dim_line`, mart (planned) | fact + mart, no dimensions | fact, `dim_stop`, `dim_line`, `dim_date`, mart |
+| Quality checks | – | – | before and after the mart, results stored |
+| Infrastructure | Docker Compose, Terraform (planned) | Docker Compose | plus Terraform for Google Cloud |
+
+Why v1.0 changed:
+
+- **No local file in production.** The run no longer depends on the disk of one machine.
+- **Transformations in BigQuery.** A first cloud version copied finished PostgreSQL tables
+  to BigQuery. Then the raw file in the lake was only a backup. Now BigQuery builds every
+  table from the lake.
+- **Dimensions.** The line text alone does not identify a line (see `dim_line`).
+- **Folder name `operating_day=`** instead of `betriebstag=`, which clashes with a CSV
+  column in BigQuery.
+
+### Detailed changes after v0.1
 
 | What changed | Why |
 |---|---|
@@ -14,9 +39,74 @@
 | Added **Grafana** as a serving layer (provisioned Postgres datasource) | Lets the commuter use case be explored visually; credentials come from `.env`, not from tracked files. |
 | Added **data-quality checks** (`dq_fact`, `dq_mart`) and a **bad-line quarantine** (final milestone) | Malformed source lines were dropped silently, and nothing checked the loaded data. See *Data quality*. |
 | Delays and on-time flag only from **measured (`REAL`) times** (final milestone) | `PROGNOSE` values are unconfirmed forecasts (0.8 % of rows, avg. 134 s vs. 60 s measured). See `data_source.md`, *Prediction status*. |
-| Added **Terraform** for a GCS bucket, a BigQuery dataset with partitioned and clustered tables, and a pipeline service account (final milestone) | Cloud path required for the final milestone. See *Cloud path*. |
+| Added **Terraform** for a GCS bucket, a BigQuery dataset with partitioned and clustered tables, and a pipeline service account (final milestone) | Cloud path required for the final milestone. See *Cloud resources*. |
 
-## Flow
+## Cloud pipeline (`cloud_daily`)
+
+```mermaid
+flowchart LR
+    SRC[opentransportdata.swiss<br/>daily CSV, ~650 MB] -- ingest_to_gcs --> LAKE[(GCS<br/>raw/ist-daten/operating_day=…)]
+    LAKE --> EXT[raw_ist_daten_ext<br/>external table]
+    SEED[(GCS ref/stops_central_ch.csv)] -- bq_dims_static --> DS[(dim_stop)]
+    EXT -- bq_stage --> STG[(stg_stop_event)]
+    DS --> STG
+    STG -- bq_fact --> FACT[(fact_stop_event)]
+    FACT --> DQF{{dq_fact}}
+    DQF -- bq_dim_line --> DL[(dim_line)]
+    DL -- bq_mart --> MART[(mart_punctuality)]
+    MART --> DQM{{dq_mart}}
+```
+
+### BigQuery tables and grain
+
+| Table | Role | One row = |
+|---|---|---|
+| `raw_ist_daten_ext` | external table over the lake | one line of a source CSV, all of Switzerland |
+| `ref_stops_ext` | external table over the stop list | one stop of `seeds/stops_central_ch.csv` |
+| `stg_stop_event` | staging | one journey × stop × operating day; our 25 stops, values as text |
+| `fact_stop_event` | fact | one journey × stop × operating day; typed, with delays and flags |
+| `dim_stop` | dimension | one stop |
+| `dim_line` | dimension | one operator + product + line |
+| `dim_date` | dimension | one calendar day (2025–2027) |
+| `mart_punctuality` | aggregate | one stop × line × hour × operating day |
+| `dq_check_result` | quality log | one check × operating day |
+
+Joins: `stop_id` → `dim_stop`, `line_key` → `dim_line`, `betriebstag` → `dim_date.date`.
+
+`dim_line` needs a key made of three columns because the line text is not unique:
+IR35 runs under three operator/product combinations at our stops. `line_key` is
+the MD5 of `operator|product|line`.
+
+### Cloud design decisions
+
+- **Streaming instead of a local file.** The CSV goes from the source to GCS in
+  chunks. It is first written to `_tmp/`. Only when size and MD5 match the source
+  does it get its final name, so a broken download is never visible.
+- **ELT instead of ETL.** The untouched file is loaded first and transformed with SQL
+  in BigQuery. A changed rule can be applied to old days without downloading again.
+- **Incremental, not full.** Each run replaces exactly one operating day
+  (`DELETE` + `INSERT` in one transaction). If the input is missing, an `ASSERT`
+  stops the script before anything is deleted.
+- **Folder `operating_day=`, not `betriebstag=`.** The CSV has a column
+  `BETRIEBSTAG`, and BigQuery column names are case-insensitive.
+- **All raw columns are text.** Typing happens with `SAFE.` functions, so one odd
+  value becomes NULL (and is counted by a check) instead of failing the day.
+- **Decimals for averages.** With floating-point numbers, an average of exactly
+  123.375 was rounded differently in two runs. `NUMERIC` makes reruns identical.
+- **Bad lines.** BigQuery skips lines with a wrong field count without reporting how
+  many. `ingest_to_gcs.py` therefore counts them while streaming and saves them to
+  `quarantine/`; `dq_fact` checks the share and compares the row counts.
+- **Partitioning and clustering, measured** (`evidence/04_bytes_scanned.txt`):
+
+  | Query: Luzern, per line | 1 day | 3 days |
+  |---|---|---|
+  | `fact_stop_event` | 0.13 MB | 0.40 MB |
+  | `raw_ist_daten_ext` | 660 MB | 1,970 MB |
+
+  The bytes grow with the number of days, so partition pruning works. BigQuery bills
+  at least 10 MB per query, so at this size clustering by stop saves nothing yet.
+
+## Local pipeline (`ingest_daily`)
 
 ```mermaid
 flowchart LR
@@ -39,11 +129,6 @@ flowchart LR
         H[(PostgreSQL<br/>staging.raw_stop_event)]
         I[(PostgreSQL<br/>fact_stop_event)]
         J[(PostgreSQL<br/>mart_punctuality)]
-    end
-
-    subgraph Cloud["Cloud (GCP, Terraform, optional)"]
-        GCS[(GCS bucket<br/>raw/ist-daten/betriebstag=…)]
-        BQ[(BigQuery<br/>fact + mart<br/>partitioned, clustered)]
     end
 
     subgraph Transformation
@@ -70,9 +155,6 @@ flowchart LR
     J --> M
     J --> N
     S --> N
-    G -- upload_raw_gcs --> GCS
-    DQM -- load_bigquery --> BQ
-    BQ --> M
 
     O[Airflow<br/>daily 06:00 Europe/Zurich<br/>previous day] -.-> B
     O -.-> K
@@ -81,12 +163,10 @@ flowchart LR
     O -.-> DQM
 
     classDef local fill:#e8f4ea,stroke:#4a7c59
-    classDef cloud fill:#e8eef8,stroke:#4a6a9c
     class G,H,I,J,R,S local
-    class GCS,BQ cloud
 ```
 
-## Table grains
+### PostgreSQL tables
 
 | Table | Grain | Description |
 |---|---|---|
@@ -96,7 +176,7 @@ flowchart LR
 | `staging.ingest_run_log` | `(betriebstag)` | File lines, quarantined bad lines, loaded rows of the latest ingestion |
 | `public.dq_check_result` | `(betriebstag, check_name)` | Value and pass/warn/fail/skip status of every DQ check |
 
-## Design decisions
+## Design decisions for both pipelines
 
 **Incremental daily batch.** We load one operating day per run, not the full
 history. This matches how the source publishes data (one day at a time) and
@@ -125,6 +205,9 @@ members can explain it. LocalExecutor avoids the need for Celery/Redis.
 available, Airflow retries 3 times with a 10-minute delay.
 
 ## Data quality
+
+This section describes the PostgreSQL checks. The cloud checks (`src/cloud/bq_dq.py`) use
+the same pass/warn/fail logic and stop the run in the same place.
 
 **Bad-line quarantine (ingestion).** pandas' C parser silently drops lines
 with too many fields and pads lines with too few with NULLs; its warning
@@ -210,14 +293,14 @@ empty Postgres volume. We verified the schema by starting a second Compose
 project (`docker compose -p <name> up`) with fresh volumes, which simulates a
 clean clone without destroying the local data.
 
-## Cloud path: GCS + BigQuery (final milestone)
+## Cloud resources
 
 All cloud resources are defined in Terraform (`infra/terraform/`):
 
 | Resource | Purpose |
 |---|---|
-| GCS bucket `<project>-sbb-raw` | Data lake: the untouched daily CSV, `raw/ist-daten/betriebstag=YYYY-MM-DD/` |
-| BigQuery dataset `sbb_punctuality` | Warehouse with `fact_stop_event` and `mart_punctuality` |
+| GCS bucket `<project>-sbb-raw` | Data lake: the untouched daily CSV, `raw/ist-daten/operating_day=YYYY-MM-DD/` |
+| BigQuery dataset `sbb_punctuality` | Warehouse with the tables listed above |
 | Service account `sbb-pipeline` | Used by Airflow; least privilege (see below) |
 
 **Location `europe-west6` (Zurich)** for bucket and dataset. The data stays
@@ -227,8 +310,7 @@ location.
 **Partitioning by `betriebstag` (DAY).** Every run writes exactly one
 operating day, and every analyst question covers a date range. With daily
 partitions:
-- an idempotent rerun replaces one partition (`WRITE_TRUNCATE` on
-  `table$YYYYMMDD`) instead of running DELETE + INSERT on the whole table,
+- a rerun deletes and inserts only the rows of one partition,
 - queries only scan (and pay for) the days they filter on.
 
 `fact_stop_event` has `require_partition_filter = true`, so a query without a
@@ -264,32 +346,8 @@ for reprocessing.
 Terraform, because a Terraform-created key would be stored in plain text in
 the state file.
 
-**Postgres stays.** Transformations and DQ checks keep running in Postgres;
-BigQuery is the warehouse that holds the history for analysts. This keeps the
-local stack runnable without a cloud account.
+## Possible next steps
 
-**DAG tasks for the cloud path** (`src/cloud/gcp_export.py`):
-
-| Task | Runs after | Does |
-|---|---|---|
-| `upload_raw_gcs` | `download_and_load` (parallel to the transforms) | Uploads the raw CSV to `raw/ist-daten/betriebstag=YYYY-MM-DD/`; skips if the object already has the same MD5, verifies the MD5 after upload |
-| `load_bigquery` | `dq_mart` | Loads the day's fact and mart rows into `table$YYYYMMDD` with `WRITE_TRUNCATE`, then compares the row count in BigQuery with Postgres |
-
-- **Only checked data reaches the warehouse:** `load_bigquery` runs after
-  both DQ tasks.
-- **Switch:** both tasks only run with `GCP_ENABLED=true` in `.env`.
-  Otherwise the script exits with code 99, which Airflow's BashOperator shows
-  as *skipped*, not failed, so the local stack works without GCP.
-- **Schema from BigQuery:** the load reads the column list and types from the
-  existing table (defined in Terraform), so `infra/terraform/schemas/` is the
-  only place the warehouse schema is defined.
-- **JSON load instead of CSV or Parquet:** ~5k rows per day fit easily in one
-  request; JSON needs no temporary file, no extra library (pyarrow), and has no
-  CSV quoting problems.
-- **Credentials:** the service-account key lives in `secrets/gcp-key.json`
-  (git-ignored), mounted read-only into the Airflow containers.
-
-## Open questions (final milestone)
-
-- Archive download for dates outside the CKAN ~7-week rolling window.
-- Split out dim_stop and dim_line from the denormalised fact table.
+- Load days outside the source's ~7-week window from the monthly archive.
+- Convert the raw CSV to Parquet, so BigQuery reads only the needed columns.
+- Connect Grafana to BigQuery.
