@@ -14,7 +14,7 @@ It covers train, bus, tram, and boat services nationwide.
   day, downloadable without an account from opentransportdata.swiss.
 - **Historical backfill**: monthly ZIP archives back to 2016, available at
   [archive.opentransportdata.swiss](https://archive.opentransportdata.swiss).
-- The CKAN API requires an API token (set `CKAN_API_TOKEN` in `.env`). The archive download is not used yet.
+- The CKAN API requires an API token (set `CKAN_API_TOKEN` in `.env`). The archive download is not implemented.
 
 ## Format
 
@@ -30,9 +30,8 @@ It covers train, bus, tram, and boat services nationwide.
 
 ## History
 
-Full daily coverage is available via monthly archives back to **2016**,
-which we use for historical backfill once the daily incremental pipeline is
-working.
+The source offers monthly archives back to **2016**. Our pipelines do not use them: they
+load the daily files, which are available for about 7 weeks.
 
 ## Schema (raw fields we use)
 
@@ -95,7 +94,7 @@ file, so PostgreSQL stores far less data than the raw CSV contains.
 | Risk | Mitigation |
 |------|------------|
 | Huge volume, mostly irrelevant stops/lines for our use case | Keep the raw daily file untouched in the data lake as the source of truth; filter to a defined stop list by `BPUIC` before loading into the warehouse; process and partition one operating day at a time. |
-| Late or missing daily file (source publishes after our expected time, or not at all) | Retry download with backoff; skip dates already successfully loaded; alert on repeated failure; backfill missed dates later from the daily source or monthly archive. |
+| Late or missing daily file (source publishes after our expected time, or not at all) | Retry download with backoff; skip dates already successfully loaded; alert on repeated failure; backfill missed dates from the daily files within ~7 weeks. |
 | Malformed lines (wrong field count, seen in the 2026-10-12 file) | Pre-scan quarantines them to `data/quarantine/<date>_bad_lines.csv` and skips them; the share is checked by `bad_line_pct` (warn > 0 %, fail > 0.1 %). See `architecture.md`, *Data quality*. |
 | Incomplete or wrong data after loading (missing stops, duplicates, implausible delays, volume drops) | Row-level and reconciliation checks in `dq_fact` / `dq_mart`; results in `public.dq_check_result`. |
 | Prediction status fields (`AN_PROGNOSE_STATUS`, `AB_PROGNOSE_STATUS`) may indicate unreliable or missing predictions | Delays and on-time flag only from `REAL` (measured) times; see *Prediction status*. |
@@ -103,5 +102,10 @@ file, so PostgreSQL stores far less data than the raw CSV contains.
 ## Licence
 
 Use of this data is governed by the opentransportdata.swiss terms of use:
-<https://opentransportdata.swiss/en/terms-of-use/>. TODO — confirm attribution
-requirements before any public-facing use of derived data.
+<https://opentransportdata.swiss/en/terms-of-use/> (read on 10 December 2026; the German
+version is binding). What matters for us:
+
+- **Citation (5.1):** name opentransportdata.swiss as the source. The README does this.
+- **Own name (5.3):** processed data and analyses are published under the name of the data
+  user, which is our team.
+- **No guarantee (7):** the source does not promise that the data is complete or correct.

@@ -1,7 +1,7 @@
 # Backlog / Project Plan
 
-Tasks are tagged with an owner: **N1** = [Name 1], **N2** = [Name 2],
-**Both** = shared.
+Each task shows who had the lead: **CH** = Corsin Hidber, **SR** = Sven Rudbog,
+**Both** = shared. Open tasks have an empty box.
 
 ## Milestone: Week 3 pitch
 
@@ -15,20 +15,21 @@ Tasks are tagged with an owner: **N1** = [Name 1], **N2** = [Name 2],
 Local pipeline: ingestion → PostgreSQL, Docker Compose, orchestrator with
 reruns and backfills, one transformation.
 
-- [ ] Measure raw data volume (daily file size, row count) — N2
-- [ ] Define the stop list (`BPUIC` values) for Central Switzerland routes — Both
-- [ ] Choose the orchestrator (Airflow / Dagster / Prefect / cron) — N1
-- [ ] Write daily ingestion script: download, validate, filter by stop list — N1
-- [ ] Set up local landing folder structure — N1
-- [ ] Set up PostgreSQL schema (DDL for `fact_stop_event`, `dim_stop`, `dim_line`) — N2
-- [ ] Write loader: raw filtered CSV → PostgreSQL — N2
-- [ ] Implement idempotent reruns (replace-day-on-rerun logic) — N1
-- [ ] Implement backfill from monthly archives — N1
-- [ ] Write one transformation: `fact_stop_event` → `mart_punctuality` — N2
-- [ ] Write Docker Compose setup (PostgreSQL + orchestrator) — Both
+- [x] Measure raw data volume (daily file size, row count) — SR
+- [x] Define the stop list (`BPUIC` values) for Central Switzerland routes — Both
+- [x] Choose the orchestrator (Airflow / Dagster / Prefect / cron) — CH
+- [x] Write daily ingestion script: download, validate, filter by stop list — CH
+- [x] Set up local landing folder structure — CH
+- [x] Set up PostgreSQL schema (staging, fact and mart; dimensions moved to the final milestone) — SR
+- [x] Write loader: raw filtered CSV → PostgreSQL — SR
+- [x] Implement idempotent reruns (replace-day-on-rerun logic) — CH
+- [x] Implement backfill for the source's ~7-week window — CH
+- [ ] Implement backfill from monthly archives — CH (not done, see README, *Known limitations*)
+- [x] Write one transformation: `fact_stop_event` → `mart_punctuality` — SR
+- [x] Write Docker Compose setup (PostgreSQL + orchestrator) — Both
 - [x] Write initial data-quality checks (e.g. null timestamps, duplicate journeys) — Both
-- [ ] Update README "Setup" section with run instructions — Both
-- [ ] Update docs with measured volume and finalised schema — Both
+- [x] Update README "Setup" section with run instructions — Both
+- [x] Update docs with measured volume and finalised schema — Both
 
 ## Milestone: Final (repo due Thu 10 Dec 2026, 20:00)
 
@@ -37,11 +38,12 @@ with partitioning and clustering, data-quality checks.
 
 - [x] Write Terraform for GCS bucket (data lake) — Both
 - [x] Write Terraform for BigQuery dataset — Both
-- [ ] Adapt ingestion to write raw files to GCS — N1
-- [ ] Adapt loader to write curated tables to BigQuery — N2
-- [x] Partition `fact_stop_event` by operating day in BigQuery — N2
-- [x] Cluster tables by stop/line where useful — N2
-- [ ] Migrate/extend orchestrator to the cloud path — N1
+- [x] Stream raw files from the source directly to GCS — CH
+- [x] Build staging, fact, dimensions and mart in BigQuery from the data lake — CH
+- [x] Partition `fact_stop_event` by operating day in BigQuery — SR
+- [x] Cluster tables by stop/line where useful — SR
+- [x] Migrate/extend orchestrator to the cloud path — CH
 - [x] Extend data-quality checks (e.g. schema checks, delay outlier checks) — Both
-- [ ] Verify SLA: yesterday's data queryable by 08:00 — Both
+- [ ] Verify SLA: yesterday's data queryable by 08:00 — Both (a run takes up to 8 minutes, so a
+  06:00 start leaves enough time; a scheduled 06:00 run has not been observed yet)
 - [ ] Final README and documentation pass — Both
