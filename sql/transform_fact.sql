@@ -10,8 +10,8 @@
 --
 -- Prediction status: delays (and is_on_time) are computed only when the
 -- actual time is a measurement, i.e. AN_/AB_PROGNOSE_STATUS = 'REAL'.
--- 'PROGNOSE' is a forecast that was never confirmed (0.8 percent of rows, avg
--- "delay" 134 s vs 60 s for REAL); 'UNBEKANNT' and NULL have no actual time.
+-- 'PROGNOSE' is a forecast that was never confirmed (0.9 percent of rows, avg
+-- "delay" 121 s vs 60 s for REAL); 'UNBEKANNT' and NULL have no actual time.
 -- (No percent signs in this file: psycopg2 would read them as parameters.)
 -- Those rows stay in the fact table with their timestamps and status, but
 -- their delay columns are NULL, so they do not count towards punctuality.

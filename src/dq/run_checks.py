@@ -24,7 +24,7 @@ and layer), so they are stored even when the run fails and can be shown in
 Grafana.
 
 Design decisions:
-- Plain SQL instead of a framework (Great Expectations, Soda): ~15 checks
+- Plain SQL instead of a framework (Great Expectations, Soda): 18 checks
   against one Postgres database do not justify another dependency, and the
   SQL is easy to read and to port to BigQuery.
 - Relative thresholds (percentages) for row-level problems: a single odd row

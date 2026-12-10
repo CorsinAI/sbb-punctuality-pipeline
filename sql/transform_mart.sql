@@ -4,8 +4,8 @@
 --
 -- Design decision: the hour is derived from COALESCE(ankunftszeit, abfahrtszeit)
 -- so that origin stops (which have no arrival time, only a departure) are not
--- dropped. Delay statistics are computed only where an actual/forecast arrival
--- time exists. Cancellations are counted separately and do not contribute to
+-- dropped. Delay statistics are computed only where a measured arrival time
+-- exists (see transform_fact.sql). Cancellations are counted separately and do not contribute to
 -- delay averages.
 --
 -- Idempotent: DELETE + INSERT for the given operating day.

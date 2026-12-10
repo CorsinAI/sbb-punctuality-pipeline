@@ -65,14 +65,14 @@ definition.
 ### Prediction status
 
 `AN_PROGNOSE` is only a real measurement when `AN_PROGNOSE_STATUS = 'REAL'`.
-Distribution in our fact table (all loaded days, ~75k arrival rows):
+Distribution in `fact_stop_event` in BigQuery (17 days, 23 November to 9 December 2026):
 
 | `AN_PROGNOSE_STATUS` | Share | Avg. delay | Meaning |
 |---|---|---|---|
 | `REAL` | 78.8 % | 60 s | Measured actual time |
-| NULL | 17.6 % | – | No arrival (origin stop, cancellation) |
-| `UNBEKANNT` | 2.8 % | – | Unknown, no actual time |
-| `PROGNOSE` | 0.8 % | 134 s | Forecast that was never confirmed |
+| NULL | 17.6 % | – | No arrival: the train starts at this stop |
+| `UNBEKANNT` | 2.7 % | – | Unknown, no actual time |
+| `PROGNOSE` | 0.9 % | 121 s | Forecast that was never confirmed |
 
 **Decision:** delays and `is_on_time` are computed only for `REAL` times
 (arrival and departure separately). `PROGNOSE` rows stay in the fact table
@@ -80,13 +80,13 @@ with their timestamps and status, but have NULL delays, so they do not count
 towards punctuality. Including them would mix forecasts with measurements:
 their average "delay" is more than twice the measured one. The DQ check
 `measured_arrival_pct` warns if fewer than 85 % of non-cancelled arrivals are
-measured (currently ~95 %), because the punctuality figures would then rest
+measured (currently ~99 %), because the punctuality figures would then rest
 on a shrinking, possibly biased subset.
 
 ## Volume
 
 - Daily file size: ~620–670 MB on weekdays, ~545 MB on Saturdays
-- Daily row count: ~2.5 million rows (12.5 million across the 5 files)
+- Daily row count: ~2.5 million rows (first measured on five files with 12.5 million rows)
 - Row count after filtering to our 25 stops: ~5,000 rows per day (~0.2 % of the file)
 
 In the local path, filtering during ingestion therefore keeps only a small fraction of each

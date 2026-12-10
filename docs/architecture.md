@@ -33,12 +33,12 @@ Why v1.0 changed:
 | Added **CKAN API** discovery step before download | Each daily file has a random resource UUID; we cannot construct URLs from a date alone. The API lets us look up the right resource programmatically. |
 | Chose **Apache Airflow** (LocalExecutor) as orchestrator | Industry-standard, team familiarity, well-documented backfill CLI (`airflow dags backfill`). Trade-off: heavier Docker footprint than Dagster, but wider community support and a known quantity for the oral defence. |
 | Added **BPUIC normalisation** layer | v2 BPUIC values can be 7-digit, 9-digit (7 + 2 track digits), or SLOID format. We normalise to 7-digit `stop_id` before filtering. |
-| Replaced dim tables with a simpler **staging → fact → mart** flow | For the midterm, dimensions (stop, line) are denormalised into the fact table. This avoids extra complexity; dimensions can be split out for the final milestone if needed. |
+| Replaced dim tables with a simpler **staging → fact → mart** flow | For the midterm, dimensions (stop, line) are denormalised into the fact table. This avoided extra complexity at that point. The final version has dimensions again. |
 | Made the flow **staging → fact → mart** explicit (3-step DAG) | Clearer lineage, easier debugging: each step is idempotent and can be rerun independently. |
 | Added **`trips_with_delay`** to `mart_punctuality` as the `on_time_pct` denominator | The first version divided by all non-cancelled trips. See *Lessons learned*. |
 | Added **Grafana** as a serving layer (provisioned Postgres datasource) | Lets the commuter use case be explored visually; credentials come from `.env`, not from tracked files. |
 | Added **data-quality checks** (`dq_fact`, `dq_mart`) and a **bad-line quarantine** (final milestone) | Malformed source lines were dropped silently, and nothing checked the loaded data. See *Data quality*. |
-| Delays and on-time flag only from **measured (`REAL`) times** (final milestone) | `PROGNOSE` values are unconfirmed forecasts (0.8 % of rows, avg. 134 s vs. 60 s measured). See `data_source.md`, *Prediction status*. |
+| Delays and on-time flag only from **measured (`REAL`) times** (final milestone) | `PROGNOSE` values are unconfirmed forecasts (0.9 % of rows, avg. 121 s vs. 60 s measured). See `data_source.md`, *Prediction status*. |
 | Added **Terraform** for a GCS bucket, a BigQuery dataset with partitioned and clustered tables, and a pipeline service account (final milestone) | Cloud path required for the final milestone. See *Cloud resources*. |
 
 ## Cloud pipeline (`cloud_daily`)
@@ -77,7 +77,7 @@ row is the departure stop, the other the arrival stop (query in the README, *Exa
 questions*). We kept it out of the mart because 25 stops give many possible pairs, and most
 questions are about a single stop.
 
-**Cancelled trains do not lower `on_time_pct`.** They have no arrival time, so they are
+**Cancelled trains do not lower `on_time_pct`.** They have no measured arrival, so they are
 counted separately in `cancelled_trips`. Read both columns together: a line can be punctual
 and still unreliable.
 

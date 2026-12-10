@@ -10,6 +10,6 @@
   {"name": "on_time_pct",       "type": "NUMERIC", "mode": "NULLABLE", "description": "100 * on_time_trips / trips_with_delay"},
   {"name": "avg_delay_seconds", "type": "NUMERIC", "mode": "NULLABLE", "description": "Average arrival delay of non-cancelled trips"},
   {"name": "cancelled_trips",   "type": "INT64",   "mode": "REQUIRED", "description": "Cancelled stop events"},
-  {"name": "loaded_at",         "type": "DATETIME","mode": "NULLABLE", "description": "Load time in Postgres"},
+  {"name": "loaded_at",         "type": "DATETIME","mode": "NULLABLE", "description": "Load time (Swiss local time)"},
   {"name": "line_key", "type": "STRING", "mode": "NULLABLE", "description": "Key of dim_line"}
 ]

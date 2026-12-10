@@ -347,7 +347,8 @@ python -m pytest tests
 ```
 
 They cover the ingestion (local and cloud, including failed downloads and changed
-headers), the quality-check logic, the failure alert, and that the BigQuery SQL fits the Terraform schemas.
+headers), the quality-check logic, the failure alert, and that the BigQuery SQL fits the
+Terraform schemas.
 
 ## If something goes wrong
 
@@ -382,7 +383,8 @@ terraform destroy
 - Grafana is connected to PostgreSQL only, not to BigQuery, and no dashboard is included.
 - The mart has no direction; questions about one route need the fact table (see *Example
   questions*).
-- Cancelled trains do not lower the on-time share. They are counted in `cancelled_trips`.
+- Cancelled trains do not lower the on-time share, because they have no measured arrival.
+  They are counted in `cancelled_trips`.
 - The Terraform state is a local file, so only one person can manage the cloud resources.
 - We loaded 17 days (23 November to 9 December 2026). That is enough to compare weeks, not
   months.
@@ -411,8 +413,8 @@ docs/               use case, data source, architecture, backlog, evidence
 
 | Person | Git author names | Focus |
 |---|---|---|
-| Corsin Hidber | `Corsin`, `drunkPotato` | Docker setup, Airflow, local ingestion, cloud pipeline (GCS and BigQuery) |
-| Sven Rudbog | `Nex-cell` | Terraform base, data quality, data model and measurement rules, documentation |
+| Corsin Hidber | `Corsin`, `drunkPotato` | Docker setup, Airflow, PostgreSQL schema, local ingestion and transformations, cloud pipeline (GCS and BigQuery) |
+| Sven Rudbog | `Nex-cell` | Terraform base with partitioning and clustering, data-quality checks, measurement rules, documentation |
 
 ## Licence and source
 
