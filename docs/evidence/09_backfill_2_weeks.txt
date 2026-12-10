@@ -1,0 +1,23 @@
+Backfill of 23 November to 6 December 2026: 14 of 14 runs, 126 of 126 tasks succeeded
+
+$ airflow dags backfill --start-date 2026-11-23T06:00:00+01:00 --end-date 2026-12-06T06:00:00+01:00 cloud_daily
+finished run 14 of 14 | succeeded: 126 | running: 0 | failed: 0 | skipped: 0 | deadlocked: 0
+
+$ fact_stop_event: operating day | rows | of these cancelled
+2026-11-23 | 5003 | 112
+2026-11-24 | 4996 |  83
+2026-11-25 | 5002 |  98
+2026-11-26 | 5001 | 115
+2026-11-27 | 5006 |  64
+2026-11-28 | 4995 | 164
+2026-11-29 | 4704 | 167
+2026-11-30 | 4979 |  94
+2026-12-01 | 4976 |  97
+2026-12-02 | 4981 |  87
+2026-12-03 | 4988 |  93
+2026-12-04 | 5041 |  93
+2026-12-05 | 5087 | 279
+2026-12-06 | 4839 | 397
+
+Duplicates on (betriebstag, fahrt_bezeichner, stop_id): 0
+Quality checks that are not "pass": fact_rows_vs_median_pct is "skip" on 2026-11-23 (no earlier days)

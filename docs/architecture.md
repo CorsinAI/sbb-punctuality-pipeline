@@ -71,6 +71,16 @@ flowchart LR
 | `mart_punctuality` | aggregate | one stop × line × hour × operating day |
 | `dq_check_result` | quality log | one check × operating day |
 
+**The mart has no direction.** It counts arrivals per stop, so at Sursee it mixes trains from
+Lucerne and from Olten. For one route, join the fact table with itself on the journey: one
+row is the departure stop, the other the arrival stop (query in the README, *Example
+questions*). We kept it out of the mart because 25 stops give many possible pairs, and most
+questions are about a single stop.
+
+**Cancelled trains do not lower `on_time_pct`.** They have no arrival time, so they are
+counted separately in `cancelled_trips`. Read both columns together: a line can be punctual
+and still unreliable.
+
 Joins: `stop_id` → `dim_stop`, `line_key` → `dim_line`, `betriebstag` → `dim_date.date`.
 
 `dim_line` needs a key made of three columns because the line text is not unique:
@@ -141,7 +151,7 @@ flowchart LR
 
     subgraph Serving
     M[Analyst SQL queries]
-    N[Grafana dashboard]
+    N[Grafana<br/>connected, no dashboard included]
     end
 
     A --> B --> C --> G
@@ -176,7 +186,9 @@ flowchart LR
 | `staging.ingest_run_log` | `(betriebstag)` | File lines, quarantined bad lines, loaded rows of the latest ingestion |
 | `public.dq_check_result` | `(betriebstag, check_name)` | Value and pass/warn/fail/skip status of every DQ check |
 
-## Design decisions for both pipelines
+## Design decisions
+
+### Both pipelines
 
 **Incremental daily batch.** We load one operating day per run, not the full
 history. This matches how the source publishes data (one day at a time) and
@@ -185,6 +197,11 @@ keeps daily runs fast. History is backfilled separately.
 **Idempotency.** Every step (staging load, fact transform, mart transform)
 uses DELETE + INSERT for the operating day inside a transaction. Re-running
 a date replaces that day's data without creating duplicates.
+
+### Local pipeline only
+
+The cloud pipeline loads the complete file first and filters in BigQuery, see *Cloud design
+decisions*.
 
 **COPY-based loading.** Raw CSV rows are loaded via PostgreSQL `COPY`
 (chunked in-memory buffers) instead of row-by-row INSERT. This is ~10x
@@ -195,6 +212,8 @@ all of Switzerland. We filter to our 25-stop Central Switzerland list during
 ingestion, before loading, which keeps ~5k rows per day (~0.2 %). This
 reduces staging volume by more than 99 %.
 
+### Orchestration
+
 **Orchestrator: Airflow with LocalExecutor.** Airflow is heavier than
 Dagster or Prefect (separate webserver + scheduler containers), but it is
 the industry standard, has a well-documented backfill CLI, and both team
@@ -202,12 +221,42 @@ members can explain it. LocalExecutor avoids the need for Celery/Redis.
 
 **Schedule: 06:00 Europe/Zurich.** The source publishes yesterday's file at
 ~05:10. Running at 06:00 gives a 50-minute buffer. If the file is not yet
-available, Airflow retries 3 times with a 10-minute delay.
+available, Airflow retries 3 times: `cloud_daily` after about 10, 20 and 40 minutes,
+`ingest_daily` every 10 minutes.
+
+**Alerting.** When a task has failed for good (after its last retry), `dags/alerts.py` writes
+a message to the log and, if `ALERT_WEBHOOK_URL` is set in `.env`, sends it to a Slack or
+Google Chat webhook. The webhook is optional, so the project runs without another account.
 
 ## Data quality
 
-This section describes the PostgreSQL checks. The cloud checks (`src/cloud/bq_dq.py`) use
-the same pass/warn/fail logic and stop the run in the same place.
+Both pipelines use the same logic: a check is one SQL query that returns one number, which
+is compared with warn and fail limits. A failed check on the fact table stops the run before
+the mart is rebuilt.
+
+### Cloud checks (`src/cloud/bq_dq.py`)
+
+15 checks; the results are stored in the BigQuery table `dq_check_result`.
+
+| Check | Task | What it measures | Limits |
+|---|---|---|---|
+| `bad_line_pct` | `dq_fact` | % of CSV lines with a wrong field count (quarantined, not loaded) | fail > 0.1, warn > 0 |
+| `lake_row_diff_pct` | `dq_fact` | Difference between good lines counted at ingestion and rows BigQuery reads, in % | fail > 0.1, warn > 0 |
+| `staging_rows` | `dq_fact` | Rows in staging (normally ~5k per day) | fail < 1000 |
+| `missing_stops` | `dq_fact` | Stops of dim_stop without a single event | warn > 0 |
+| `wrong_operating_day` | `dq_fact` | Staging rows whose BETRIEBSTAG differs from the folder's day | fail > 0 |
+| `unparseable_timestamp_pct` | `dq_fact` | % of staging rows with a time that cannot be parsed | fail > 2, warn > 0.5 |
+| `fact_vs_staging_row_diff` | `dq_fact` | Fact rows minus staging rows | fail if != 0 |
+| `duplicate_grain_rows` | `dq_fact` | Surplus rows on the grain (betriebstag, fahrt_bezeichner, stop_id) | fail > 0 |
+| `null_key_rows` | `dq_fact` | Fact rows with an empty key or line text | fail > 0 |
+| `implausible_delay_pct` | `dq_fact` | % of non-cancelled fact rows with a delay below -10 min or above 4 h | fail > 1, warn > 0 |
+| `measured_arrival_pct` | `dq_fact` | % of non-cancelled arrivals with a measured (REAL) time | warn < 85 |
+| `fact_rows_vs_median_pct` | `dq_fact` | Fact rows as % of the median of the last 7 loaded days (within 4 weeks) | fail < 40, fail > 160, warn < 70, warn > 130 |
+| `mart_vs_fact_trip_diff` | `dq_mart` | SUM(total_trips) minus fact rows with a scheduled time | fail if != 0 |
+| `mart_invalid_rows` | `dq_mart` | Mart rows with a percentage outside 0..100 or inconsistent counts | fail > 0 |
+| `fact_without_dim_line` | `dq_mart` | Fact rows whose line_key is not in dim_line | fail > 0 |
+
+### Local checks (`src/dq/run_checks.py`)
 
 **Bad-line quarantine (ingestion).** pandas' C parser silently drops lines
 with too many fields and pads lines with too few with NULLs; its warning
@@ -218,7 +267,7 @@ those lines. pandas then runs with `on_bad_lines="error"`, so a line the scan
 missed fails the run instead of disappearing. The counts (file lines, bad
 lines, loaded rows) go to `staging.ingest_run_log`.
 
-**Checks (`src/dq/run_checks.py`).** Each check is one SQL query that returns a
+**Checks.** Each check is one SQL query that returns a
 number, compared with warn/fail thresholds. Two DAG tasks run them:
 
 | Task | Runs after | Checks |
@@ -228,13 +277,13 @@ number, compared with warn/fail thresholds. Two DAG tasks run them:
 
 - **fail** → task exits non-zero, the run is marked failed. Because `dq_fact`
   sits *between* fact and mart, a failed check stops bad data from reaching
-  the mart and the dashboard.
+  the mart.
 - **warn** → logged and stored; the run continues.
 - **skip** → the check returned NULL, e.g. no 7-day history during the first
   days of a backfill.
 
 Results are written to `public.dq_check_result` for every run (also failed
-ones), so they can be shown in Grafana. DQ tasks have `retries=0`: a failed
+ones), so they can be queried later. DQ tasks have `retries=0`: a failed
 check is deterministic, retrying would only delay the alert.
 
 **Thresholds are relative where possible.** One odd row in ~5k per day should
@@ -260,8 +309,8 @@ instead of a DQ result.
 
 **The CKAN API only serves a rolling ~7-week window.** Older daily files
 disappear from `package_show`, so a backfill beyond that window needs the
-monthly archive files instead. We moved archive ingestion to the final
-milestone.
+monthly archive files instead. Loading the archive is not implemented (see the README,
+*Known limitations*).
 
 **An API token is required.** The CKAN endpoint rejects anonymous requests;
 the token is read from `CKAN_API_TOKEN` in `.env`.
@@ -350,4 +399,7 @@ the state file.
 
 - Load days outside the source's ~7-week window from the monthly archive.
 - Convert the raw CSV to Parquet, so BigQuery reads only the needed columns.
-- Connect Grafana to BigQuery.
+- Connect Grafana to BigQuery and add a dashboard.
+- Add a mart per route (departure stop, arrival stop, hour), so the route question needs no
+  self-join.
+- Keep the Terraform state in a bucket instead of on one computer.

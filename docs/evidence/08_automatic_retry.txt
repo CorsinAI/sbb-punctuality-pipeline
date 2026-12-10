@@ -1,0 +1,26 @@
+Automatic retry on the real pipeline, 10 December 2026 (times in UTC)
+
+The process of bq_stage was killed on purpose (SIGKILL) while cloud_daily was running.
+Airflow waited 2 minutes, started the task again and finished the run without help.
+
+$ task log of bq_stage
+15:52:09  Starting attempt 1 of 3
+15:52:10  Bash command failed. The command returned a non-zero exit code -9.
+15:52:10  Marking task as UP_FOR_RETRY
+15:54:11  Starting attempt 2 of 3
+15:54:24  Marking task as SUCCESS
+
+$ all tasks of the run: task | state | attempts
+gcp_enabled    | success | 1
+ingest_to_gcs  | success | 1
+bq_dims_static | success | 1
+bq_stage       | success | 2
+bq_fact        | success | 1
+dq_fact        | success | 1
+bq_dim_line    | success | 1
+bq_mart        | success | 1
+dq_mart        | success | 1
+
+$ mart_punctuality for 2026-12-09: rows and checksum over all columns except loaded_at
+before: 1935, 8939297268927121957
+after:  1935, 8939297268927121957

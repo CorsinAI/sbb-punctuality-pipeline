@@ -148,6 +148,9 @@ After about a minute:
 | Airflow | http://localhost:8080 | admin / admin |
 | Grafana (local path only) | http://localhost:3000 | admin / admin |
 
+These are fixed default logins for a local installation. Run the project only on your own
+computer, not on a server that others can reach.
+
 If a port is taken, set `AIRFLOW_HOST_PORT`, `GRAFANA_HOST_PORT` or `POSTGRES_HOST_PORT`
 in `.env`.
 
@@ -240,6 +243,33 @@ ORDER BY on_time_pct
 LIMIT 5;
 ```
 
+**Which departure hour is the most reliable from Sursee to Luzern?** The mart counts arrivals
+per stop in all directions. For one route, the query joins the fact table with itself: `dep`
+is the train at Sursee, `arr` the same train at Luzern. Expected for hour 7: 15 trains,
+93.3 %, none cancelled.
+
+```sql
+SELECT
+  EXTRACT(HOUR FROM dep.abfahrtszeit) AS departure_hour,
+  COUNTIF(arr.is_on_time IS NOT NULL) AS measured_trains,
+  ROUND(100 * SAFE_DIVIDE(COUNTIF(arr.is_on_time), COUNTIF(arr.is_on_time IS NOT NULL)), 1) AS on_time_pct,
+  COUNTIF(dep.faellt_aus_tf OR arr.faellt_aus_tf) AS cancelled
+FROM sbb_punctuality.fact_stop_event AS dep
+JOIN sbb_punctuality.fact_stop_event AS arr USING (betriebstag, fahrt_bezeichner)
+WHERE dep.betriebstag BETWEEN '2026-12-07' AND '2026-12-09'
+  AND arr.betriebstag BETWEEN '2026-12-07' AND '2026-12-09'
+  AND dep.stop_id = 8502007      -- Sursee
+  AND arr.stop_id = 8505000      -- Luzern
+  AND dep.abfahrtszeit < arr.ankunftszeit
+GROUP BY departure_hour
+ORDER BY departure_hour;
+```
+
+Three days give at most 15 trains per hour, so one late train changes the result by about
+7 percentage points. Over 17 days (23 November to 9 December), hour 7 has only 81.0 %
+(84 trains) and hour 14 is the best busy hour with 100 % (82 trains). For a real
+recommendation, load more days.
+
 **On which corridor and at which hour do cancellations cluster?**
 
 ```sql
@@ -262,6 +292,27 @@ JOIN sbb_punctuality.dim_date AS d ON d.date = m.betriebstag
 WHERE m.betriebstag BETWEEN '2026-12-07' AND '2026-12-09'
 GROUP BY m.betriebstag, d.weekday
 ORDER BY m.betriebstag;
+```
+
+**How does punctuality change from week to week?** This needs the days from 23 November to
+6 December, about 4 to 5 minutes per day to load:
+
+```bash
+docker compose exec airflow-scheduler airflow dags backfill --start-date 2026-11-23T06:00:00+01:00 --end-date 2026-12-06T06:00:00+01:00 cloud_daily
+```
+
+Expected: 91.0 % for the week of 23 November and 92.1 % for the week of 30 November.
+
+```sql
+SELECT
+  DATE_TRUNC(betriebstag, WEEK(MONDAY)) AS week_start,
+  COUNT(DISTINCT betriebstag) AS days,
+  ROUND(100 * SUM(on_time_trips) / SUM(trips_with_delay), 1) AS on_time_pct,
+  SUM(cancelled_trips) AS cancelled
+FROM sbb_punctuality.mart_punctuality
+WHERE betriebstag BETWEEN '2026-11-23' AND '2026-12-06'
+GROUP BY week_start
+ORDER BY week_start;
 ```
 
 Combine percentages as `SUM(on_time_trips) / SUM(trips_with_delay)`, as above. An average
@@ -296,7 +347,7 @@ python -m pytest tests
 ```
 
 They cover the ingestion (local and cloud, including failed downloads and changed
-headers), the quality-check logic, and that the BigQuery SQL fits the Terraform schemas.
+headers), the quality-check logic, the failure alert, and that the BigQuery SQL fits the Terraform schemas.
 
 ## If something goes wrong
 
@@ -306,6 +357,7 @@ headers), the quality-check logic, and that the BigQuery SQL fits the Terraform 
 | All `cloud_daily` tasks are skipped | `GCP_ENABLED` is not `true`. Change `.env`, then run `docker compose up -d`. |
 | `airflow-init` fails with `Permission denied: /opt/airflow/logs/…` | `AIRFLOW_UID` does not match an existing log volume. Set it to the value used before (default `50000`). |
 | `ingest_daily` fails with `column "trips_with_delay" … does not exist` | The local database is from an older version of this project. `docker compose down -v` deletes it (**including all local data**), and `docker compose up -d` creates a new one. BigQuery is not affected. |
+| A run failed and nobody noticed | Set `ALERT_WEBHOOK_URL` in `.env` to a Slack or Google Chat webhook, then run `docker compose up -d`. A task that fails after its last retry sends a message. |
 | A `dq_…` task is red | A quality check failed. Its name and value are in the task log and in `dq_check_result`. |
 
 ## Remove the cloud resources
@@ -327,14 +379,22 @@ terraform destroy
 - Above 1000 lines with a wrong number of fields, the cloud run fails on purpose.
 - Times are Swiss local time without a time zone. A journey that crosses the clock change
   can show a delay that is one hour off.
-- Grafana is connected to PostgreSQL only, not to BigQuery.
+- Grafana is connected to PostgreSQL only, not to BigQuery, and no dashboard is included.
+- The mart has no direction; questions about one route need the fact table (see *Example
+  questions*).
+- Cancelled trains do not lower the on-time share. They are counted in `cancelled_trips`.
+- The Terraform state is a local file, so only one person can manage the cloud resources.
+- We loaded 17 days (23 November to 9 December 2026). That is enough to compare weeks, not
+  months.
+- The daily 06:00 start has not been observed yet. Our runs were started by hand or as
+  backfills.
 - Airflow runs on one machine and uses a service-account key file. In a real production
   setup, Workload Identity would be safer.
 
 ## Repository
 
 ```
-dags/               cloud_daily.py (production), ingest_daily.py (local)
+dags/               cloud_daily.py (production), ingest_daily.py (local), alerts.py
 src/cloud/          stream to GCS, run BigQuery SQL, BigQuery quality checks
 src/ingestion/      local ingestion; also finds the download address for the cloud path
 src/dq/             PostgreSQL quality checks
@@ -349,10 +409,10 @@ docs/               use case, data source, architecture, backlog, evidence
 
 ## Team
 
-| Person | Focus |
-|---|---|
-| Corsin Hidber | Docker setup, Airflow, local ingestion, cloud pipeline (GCS and BigQuery) |
-| Sven Rudbog | Terraform base, data quality, data model and measurement rules, documentation |
+| Person | Git author names | Focus |
+|---|---|---|
+| Corsin Hidber | `Corsin`, `drunkPotato` | Docker setup, Airflow, local ingestion, cloud pipeline (GCS and BigQuery) |
+| Sven Rudbog | `Nex-cell` | Terraform base, data quality, data model and measurement rules, documentation |
 
 ## Licence and source
 

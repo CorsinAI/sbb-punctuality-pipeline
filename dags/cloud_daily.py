@@ -31,6 +31,8 @@ from airflow import DAG
 from airflow.operators.bash import BashOperator
 from airflow.operators.python import ShortCircuitOperator
 
+from alerts import notify_failure
+
 local_tz = pendulum.timezone("Europe/Zurich")
 
 DATE_ARG = "--date {{ data_interval_start.in_timezone('Europe/Zurich').format('YYYY-MM-DD') }}"
@@ -68,6 +70,7 @@ with DAG(
         "owner": "sbb-team",
         "retries": 2,
         "retry_delay": pendulum.duration(minutes=2),
+        "on_failure_callback": notify_failure,  # after the last retry
     },
     tags=["cloud", "ist-daten"],
 ) as dag:

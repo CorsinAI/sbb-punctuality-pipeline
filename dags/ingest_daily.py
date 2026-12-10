@@ -41,6 +41,8 @@ from airflow import DAG
 from airflow.operators.bash import BashOperator
 from airflow.operators.python import PythonOperator
 
+from alerts import notify_failure
+
 local_tz = pendulum.timezone("Europe/Zurich")
 
 SQL_DIR = Path("/opt/airflow/sql")
@@ -49,6 +51,7 @@ default_args = {
     "owner": "sbb-team",
     "retries": 3,
     "retry_delay": pendulum.duration(minutes=10),
+    "on_failure_callback": notify_failure,  # after the last retry
 }
 
 

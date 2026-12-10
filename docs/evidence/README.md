@@ -9,6 +9,8 @@
 | `05_failure_behaviour.txt` | Wrong bucket name, recovery, and a day without a file (run by hand) |
 | `06_airflow_grid.png` | Airflow: three backfill runs and one test run, all tasks green |
 | `07_bigquery_tables.png` | BigQuery console: the 9 tables of the dataset |
+| `08_automatic_retry.txt` | A task killed on purpose: Airflow repeats it, the result is identical |
+| `09_backfill_2_weeks.txt` | Backfill of 23 November to 6 December: 126 of 126 tasks succeeded |
 
 In the Airflow picture, the test run (right) shows a duration of 8.5 hours. That is not
 its run time: `airflow dags test` counts from the scheduled time (06:00), not from the

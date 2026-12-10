@@ -1,11 +1,11 @@
 # Cloud path for the final milestone:
 #   GCS bucket  = data lake for the untouched daily CSV files (source of truth)
-#   BigQuery    = warehouse with the curated tables (fact, mart)
+#   BigQuery    = warehouse with the curated tables (the other tables are in elt.tf)
 #   Service account for the Airflow pipeline, least privilege
 #
 # Not managed here on purpose: the service-account key. A key created by
 # Terraform would be stored in plain text in the state file. Create it with
-# gcloud instead (see README, "Cloud setup").
+# gcloud instead (see README, "Create the cloud resources").
 
 locals {
   bucket_name = coalesce(var.bucket_name, "${var.project_id}-sbb-raw")
@@ -30,7 +30,7 @@ resource "google_project_service" "apis" {
 
 # ---------------------------------------------------------------------------
 # GCS: raw data lake
-# Object layout: raw/ist-daten/betriebstag=YYYY-MM-DD/YYYY-MM-DD_istdaten.csv
+# Object layout: raw/ist-daten/operating_day=YYYY-MM-DD/YYYY-MM-DD_istdaten.csv
 # (Hive-style prefix → one folder per operating day, easy to list/backfill.)
 # ---------------------------------------------------------------------------
 resource "google_storage_bucket" "raw" {
@@ -81,9 +81,9 @@ resource "google_bigquery_dataset" "warehouse" {
 }
 
 # Partitioning: by operating day (DAY). Every pipeline run writes exactly one
-# operating day, so the load can replace a single partition (idempotent
-# rerun = WRITE_TRUNCATE on table$YYYYMMDD), and every analyst query filters
-# on a date range, so BigQuery only scans the days it needs.
+# operating day, so a rerun replaces the rows of a single partition (DELETE +
+# INSERT in one transaction, see sql/bigquery/), and every analyst query
+# filters on a date range, so BigQuery only scans the days it needs.
 #
 # Clustering: stop_id first, then linien_text. The typical query is "this
 # stop (and line) over a period", so blocks for one stop are read together
