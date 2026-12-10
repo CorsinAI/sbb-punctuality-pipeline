@@ -135,13 +135,7 @@ Verified on 10 December 2026 (`docs/evidence/`):
 - Airflow runs on one machine and uses a service-account key file; Workload Identity
   would be safer.
 
-## Needed when merging
+## Windows note
 
-1. Remove `upload_raw_gcs` and `load_bigquery` from `dags/ingest_daily.py`, and delete
-   `src/cloud/gcp_export.py` and `tests/test_gcp_export.py`. With `GCP_ENABLED=true`,
-   the first writes `betriebstag=` folders into the lake, which can break the external
-   table. The second fails, because Postgres has no `line_key`; the test
-   `test_bigquery_schemas_match_postgres_tables` fails for the same reason. **Until
-   then, keep `ingest_daily` paused.**
-2. `.env.example` suggests `AIRFLOW_UID=1000`. That is right for Linux. On Windows, with
-   an existing log volume, Airflow only starts with `50000`.
+`.env.example` suggests `AIRFLOW_UID=1000`. That is right for Linux. On Windows, with
+an existing log volume, Airflow only starts with `50000`.
