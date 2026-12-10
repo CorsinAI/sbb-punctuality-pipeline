@@ -19,5 +19,6 @@
   {"name": "faellt_aus_tf",           "type": "BOOL",     "mode": "REQUIRED", "description": "Cancelled"},
   {"name": "zusatzfahrt_tf",          "type": "BOOL",     "mode": "REQUIRED", "description": "Extra journey"},
   {"name": "durchfahrt_tf",           "type": "BOOL",     "mode": "REQUIRED", "description": "Pass-through (always false, pass-throughs are filtered out)"},
-  {"name": "loaded_at",               "type": "DATETIME", "mode": "NULLABLE", "description": "Load time in Postgres"}
+  {"name": "loaded_at",               "type": "DATETIME", "mode": "NULLABLE", "description": "Load time in Postgres"},
+  {"name": "line_key", "type": "STRING", "mode": "NULLABLE", "description": "Key of dim_line"}
 ]
