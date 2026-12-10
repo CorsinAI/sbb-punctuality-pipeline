@@ -26,23 +26,21 @@ Zug–Lucerne, or Olten–Lucerne.
    cluster?
 4. How does punctuality trend over time (week over week, month over month)?
 
-## Expected data product
+## Data product
 
-Four curated tables (see [docs/architecture.md](architecture.md) for how
-they fit into the pipeline):
+An analyst works with these BigQuery tables (all tables: [README](../README.md)):
 
-| Table               | Grain                                              |
-|---------------------|-----------------------------------------------------|
-| `fact_stop_event`   | one journey × one stop × one operating day          |
-| `dim_stop`          | one stop                                             |
-| `dim_line`          | one line + operator                                  |
-| `mart_punctuality`  | one stop × line × hour × day, aggregated             |
+| Table | One row = |
+|---|---|
+| `mart_punctuality` | one stop × line × hour × operating day, aggregated |
+| `fact_stop_event` | one journey × stop × operating day |
+| `dim_stop` | one stop, with its route corridor |
+| `dim_line` | one operator + product + line |
+| `dim_date` | one calendar day |
 
-`mart_punctuality` is the table the analyst queries directly. It holds, per
-stop/line/hour/day: number of trips, % on time, average delay, p90 delay,
-and number of cancellations.
-
-Midterm: dimensions are denormalised into the fact table, and p90 delay is planned for the final milestone (see architecture.md).
+`mart_punctuality` is the main table. For each stop, line, hour and day it holds the number
+of trips, the share on time, the average delay and the number of cancellations. A p90 delay
+was planned but is not included; it can be calculated from `fact_stop_event`.
 
 ## Example query (in plain words)
 
