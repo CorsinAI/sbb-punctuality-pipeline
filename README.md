@@ -68,6 +68,16 @@ Diagrams, reasons for each decision and how the design evolved:
 | `mart_punctuality` | aggregate | one stop × line × hour × operating day |
 | `dq_check_result` | quality log | one check × operating day |
 
+### Why these transformations
+
+| Step | What it does | Why the use case needs it |
+|---|---|---|
+| Staging | keeps our 25 stops, removes trains that pass without stopping | 99.8 % of the source is irrelevant for Central Switzerland, and nobody can board a passing train |
+| Fact | turns text into times, calculates delays from measured times only | a forecast that was never confirmed would distort the punctuality |
+| Fact | keeps cancelled trains and marks them | a cancelled train matters to commuters, but has no delay |
+| Dimensions | gives each operator + product + line its own key | different operators use the same line text, for example IR35 |
+| Mart | counts per stop, line, hour and day | the analyst asks by stop, line and time of day, without joining the raw data |
+
 "On time" means less than 3 minutes late on arrival (SBB definition), counted only for
 measured times.
 
@@ -80,6 +90,10 @@ You need:
 - for the cloud path: your own **Google Cloud project with billing** (the free trial
   works), the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and
   [Terraform](https://developer.hashicorp.com/terraform/install) 1.5 or newer
+
+**Permissions:** the person who runs Terraform needs the role *Owner* on the Google Cloud
+project. Airflow uses its own service account, which Terraform creates with only three
+roles: write files in this bucket, write tables in this dataset, and run BigQuery jobs.
 
 ### 1. Get the code and create `.env`
 
