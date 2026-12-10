@@ -18,11 +18,13 @@ SELECT
   COUNT(*) AS total_trips,
   COUNTIF(is_on_time AND NOT faellt_aus_tf) AS on_time_trips,
   COUNTIF(is_on_time IS NOT NULL AND NOT faellt_aus_tf) AS trips_with_delay,
-  CAST(ROUND(100 * SAFE_DIVIDE(
-    COUNTIF(is_on_time AND NOT faellt_aus_tf),
+  -- NUMERIC, not FLOAT64: a float average of exactly 123.375 was rounded to .37 in
+  -- one run and .38 in the next, so a rerun changed the table.
+  ROUND(SAFE_DIVIDE(
+    CAST(100 * COUNTIF(is_on_time AND NOT faellt_aus_tf) AS NUMERIC),
     COUNTIF(is_on_time IS NOT NULL AND NOT faellt_aus_tf)
-  ), 2) AS NUMERIC) AS on_time_pct,
-  CAST(ROUND(AVG(IF(faellt_aus_tf, NULL, arrival_delay_seconds)), 2) AS NUMERIC)
+  ), 2) AS on_time_pct,
+  ROUND(AVG(CAST(IF(faellt_aus_tf, NULL, arrival_delay_seconds) AS NUMERIC)), 2)
     AS avg_delay_seconds,
   COUNTIF(faellt_aus_tf) AS cancelled_trips,
   line_key
